@@ -1,6 +1,6 @@
 # Project Summary - Ketuk Project MAP
 
-**Terakhir diperbarui:** 2026-12-07 (Tahap 3 UAS — Sesi Offline Auth & Integrasi End-to-End Alur Wali Offline-First + SyncStatusBadge)
+**Terakhir diperbarui:** 2026-12-07 (Tahap 4 UAS — Fitur Native #1: QR Pairing Nyata ZXing + CameraX + ML Kit + Native Share/Clipboard)
 
 ---
 
@@ -20,6 +20,7 @@
 ### Platform & Versi Aktual (`app/build.gradle.kts` & `gradle/libs.versions.toml`)
 - **Bahasa & Build:** Kotlin `2.2.10`, AGP `9.4.1`, KSP `2.3.6`, Compose BOM `2026.02.01`
 - **Offline-First & Background:** Room `2.8.5`, DataStore Preferences `1.3.0`, WorkManager `2.12.0`
+- **Native QR & Camera (Flavor `full`):** ZXing Core `3.5.4`, CameraX `1.7.0`, ML Kit Barcode Scanning `17.3.0`
 - **Backend (Flavor `full`):** Supabase Kotlin SDK BOM `3.2.6` (`auth-kt`, `postgrest-kt`, `compose-auth`), Ktor Client Android `3.3.1`
 - **SDK:** `minSdk = 26`, `compileSdk = 37`, `targetSdk = 37`
 - **Package Name:** `com.chat.ketukprojectmap` (variant `demo`: `com.chat.ketukprojectmap.demo`)
@@ -142,5 +143,6 @@ com.chat.ketukprojectmap/
 - **Tahap 1 UAS (Selesai):** Housekeeping repo, migrasi 8 tabel Supabase + 23 index + RLS `TO authenticated`, Room Database (KSP) + DataStore + WorkManager dependency, serta Remote DTO & bidirectional mappers (`supabase/migrations/`).
 - **Tahap 2 UAS (Selesai):** `KetukRemoteDataSource` (8 tabel), mesin auto-sync (`NetworkMonitor`, `SyncScheduler`, `KetukSyncManager`, `KetukSyncWorker`), `KetukRepository` Full CRUD offline-first, `KetukAppContainer`/`KetukApplication`, dan komponen `SyncStatusBadge`.
 - **Tahap 3 UAS (Selesai):** Sesi offline startup di `SplashScreen`/`KetukNavHost`, sinkronisasi profil auth ke DataStore/Room, serta integrasi penuh Setup Wali (`DetailOmaOpa`, `CircleKeluarga`, `PilihPenjaga`) dan Core Wali (`Home`, `Riwayat`, `DetailAlert`, `Notifikasi`, `Profile`) ke `KetukRepository` + `SyncStatusBadge`.
-- **Tahap 4–5 UAS (Berikutnya):** QR Pairing nyata (Generator & CameraX/ML Kit), alur Oma/Opa & Penjaga offline-first, Maps/GPS, dan automated tests.
+- **Tahap 4 UAS (Selesai):** Fitur Native QR Pairing nyata (`QrBitmapGenerator` ZXing `3.5.4`, `QrWaliScreen` polling 3 detik + `Intent.ACTION_SEND` & `ClipboardManager`, `OmaViewModel` + `ScanQrScreen` CameraX `1.7.0` + ML Kit `17.3.0` + runtime permission `CAMERA` & manual fallback).
+- **Tahap 5 UAS (Berikutnya):** Alur Oma/Opa & Penjaga offline-first, fitur native GPS/Maps/Sensor/Permissions (`OmaPermissionsScreen`, `OmaPassiveScreen`, `LokasiScreen`, Penjaga), dan automated tests.
 

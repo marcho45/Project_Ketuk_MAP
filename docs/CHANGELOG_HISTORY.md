@@ -1,3 +1,26 @@
+### [2026-12-07 03:00] Tahap 4 UAS: Fitur Native #1 — QR Pairing Nyata (ZXing Generator, CameraX + ML Kit Scanner, Runtime Permission CAMERA, & Native Share/Clipboard)
+- Alasan/permintaan: Mengimplementasikan fitur native QR Pairing nyata secara end-to-end antara Wali (`QrWaliScreen`) dan Oma/Opa (`ScanQrScreen`) pada flavor `full` (`!BuildConfig.DEMO_MODE`) dengan penanganan runtime permission, denial, lifecycle kamera, dan native Share/Clipboard tanpa merusak simulasi UTS pada flavor `demo`.
+- File diubah:
+  * `app/src/main/AndroidManifest.xml`: Menambahkan `<uses-permission android:name="android.permission.CAMERA" />` dan `<uses-feature android:name="android.hardware.camera" android:required="false" />`.
+  * `gradle/libs.versions.toml` & `app/build.gradle.kts`: Menambahkan ZXing Core `3.5.4`, CameraX (`camera-core`, `camera-camera2`, `camera-lifecycle`, `camera-view`) `1.7.0`, dan ML Kit Barcode Scanning `17.3.0`.
+  * `app/src/main/java/com/chat/ketukprojectmap/data/repository/KetukRepository.kt`: Menambahkan `fetchPairingCode(code)` untuk polling status `claimed_by` dari tabel `pairing_codes`.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/ui/components/QrBitmapGenerator.kt` — Generator `ImageBitmap` QR `512x512` (latar putih solid kontras tinggi) berbasis ZXing `QRCodeWriter` dan parser payload `ketuk://pair?code=KETUK-XXXXXX`.
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/walisetup/WaliSetupViewModel.kt` & `WaliSetupScreens.kt`:
+    - `QrWaliScreen` (`full`): Auto-generate kode `KETUK-XXXXXX` (berlaku 15 menit) ke Supabase, render QR bitmap asli + kode teks, tombol `"Buat Kode Baru"`, handling Loading & offline Error + `"Coba Lagi"`, serta polling ringan tiap 3 detik di `LaunchedEffect` yang otomatis berhenti saat keluar layar dan langsung lanjut ke `PilihPenjagaScreen` saat `claimed_by` terisi.
+    - `CircleKeluargaScreen` & `QrWaliScreen` (`full`): Tombol Bagikan & Salin menggunakan Android Native `Intent.ACTION_SEND` (`createChooser`) dan `ClipboardManager` sungguhan.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/ui/screens/oma/OmaViewModel.kt` & update `OmaScreens.kt` (`ScanQrScreen` khusus `full`):
+    - Runtime permission `Manifest.permission.CAMERA` (`RequestPermission` + re-check saat `ON_RESUME`), state belum diizinkan (`"Izinkan Kamera"`), state ditolak (`"Coba Lagi"` + `"Buka Pengaturan"` ke `ACTION_APPLICATION_DETAILS_SETTINGS`).
+    - Live CameraX `PreviewView` + `ImageAnalysis` (`STRATEGY_KEEP_ONLY_LATEST`) + ML Kit `Barcode.FORMAT_QR_CODE` + kontrol Flash torch (`hasFlashUnit()`), dengan `DisposableEffect` melepas kamera (`unbindAll()`), mematikan torch, menutup `BarcodeScanner`, dan `shutdown()` executor saat keluar layar.
+    - Fallback dialog `"Masukkan Kode Pairing Manual"` (mendukung pengujian di emulator/perangkat tanpa kamera) serta overlay loading klaim nyata & pesan error/rescan saat kode tidak valid/offline.
+  * `docs/CHANGELOG_HISTORY.md` & `docs/PROJECT_SUMMARY.md`: Pembaruan riwayat dan arsitektur Tahap 4 UAS.
+- Dampak ke layar/fitur/rubrik:
+  * Memenuhi kriteria **Native Device Feature Integration** untuk fitur Kamera/QR, Runtime Permission, Lifecycle Management, dan Android Native Intent (Share & Clipboard) di alur inti aplikasi.
+  * Flavor `demo` tetap 100% terisolasi (tidak membutuhkan kamera maupun Supabase).
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin`: BUILD SUCCESSFUL in 3m 9s (0 errors, 0 warnings)
+
+---
+
 ### [2026-12-07 02:45] Tahap 3 UAS: Sesi Offline Auth & Integrasi End-to-End Alur Wali (Full CRUD Offline-First + SyncStatusBadge)
 - Alasan/permintaan: Menyambungkan persistensi sesi offline (DataStore + Room) ke seluruh alur Auth & Splash serta menghubungkan seluruh alur Setup Wali dan Core Wali (Beranda, Riwayat, Detail Alert, Notifikasi, Profil) ke `KetukRepository` (Room Single Source of Truth + Auto-Sync Supabase) khusus flavor `full` (`!BuildConfig.DEMO_MODE`), sambil menjaga flavor `demo` tetap utuh 100%.
 - File diubah:

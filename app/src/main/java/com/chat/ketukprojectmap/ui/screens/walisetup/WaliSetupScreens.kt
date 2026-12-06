@@ -1,5 +1,9 @@
 package com.chat.ketukprojectmap.ui.screens.walisetup
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -23,12 +27,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -40,6 +48,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +66,7 @@ import com.chat.ketukprojectmap.data.local.entity.CircleMemberEntity
 import com.chat.ketukprojectmap.data.local.entity.GuardianEntity
 import com.chat.ketukprojectmap.ui.components.FadeSlideIn
 import com.chat.ketukprojectmap.ui.components.KetukButton
+import com.chat.ketukprojectmap.ui.components.QrBitmapGenerator
 import com.chat.ketukprojectmap.ui.components.staggerDelay
 import com.chat.ketukprojectmap.ui.theme.*
 import kotlinx.coroutines.delay
@@ -388,6 +398,7 @@ fun CircleKeluargaScreen(
     val isDemo = com.chat.ketukprojectmap.BuildConfig.DEMO_MODE
     val uiState by setupViewModel.uiState.collectAsState()
     val colors = KetukTheme.colors
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -708,8 +719,20 @@ fun CircleKeluargaScreen(
                             // Tombol Bagikan QR
                             Button(
                                 onClick = {
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar("Simulasi Mockup: Bagikan QR Circle Keluarga")
+                                    if (isDemo) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Simulasi Mockup: Bagikan QR Circle Keluarga")
+                                        }
+                                    } else {
+                                        val elderLabel = uiState.activeElder?.let { "${it.callName} ${it.fullName}" }
+                                            ?: "Oma/Opa"
+                                        val elderIdPart = uiState.activeElder?.id?.take(8)?.uppercase() ?: "KETUK"
+                                        val inviteLink = "ketuk://circle?ref=$elderIdPart"
+                                        sharePlainText(
+                                            context = context,
+                                            subject = "Undangan Circle Keluarga Ketuk",
+                                            text = "Halo! Bergabunglah ke Circle Keluarga Ketuk untuk memantau $elderLabel.\nTautan undangan: $inviteLink"
+                                        )
                                     }
                                 },
                                 modifier = Modifier
@@ -738,8 +761,22 @@ fun CircleKeluargaScreen(
                             // Tombol Salin Tautan
                             OutlinedButton(
                                 onClick = {
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar("Simulasi Mockup: Salin Tautan Undangan Circle")
+                                    if (isDemo) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Simulasi Mockup: Salin Tautan Undangan Circle")
+                                        }
+                                    } else {
+                                        val elderIdPart = uiState.activeElder?.id?.take(8)?.uppercase() ?: "KETUK"
+                                        val inviteLink = "ketuk://circle?ref=$elderIdPart"
+                                        copyToClipboard(
+                                            context = context,
+                                            label = "Tautan Circle Ketuk",
+                                            text = inviteLink
+                                        )
+                                        scope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar("Tautan undangan disalin ke clipboard")
+                                        }
                                     }
                                 },
                                 modifier = Modifier
@@ -981,104 +1018,419 @@ private fun CircleMemberRow(
 
 /**
  * Setup 3 & 3b Wali (`02. Initial Phase Wali.png` - Frame 4 & 5):
- * Layar "QR Wali Oma Diyas" dan simulasi "Loading Pairing..." (2 detik) sebelum lanjut ke Pilih Penjaga.
+ * - Flavor `demo`: QR statis + simulasi "Loading Pairing..." 2 detik.
+ * - Flavor `full`: Generate kode unik di Supabase (`pairing_codes`), render bitmap QR asli via ZXing,
+ *   polling status `claimed_by` setiap 3 detik (hemat baterai, stop otomatis saat keluar layar),
+ *   dan mendukung native Share (`Intent.ACTION_SEND`) & Copy (`ClipboardManager`).
  */
 @Composable
 fun QrWaliScreen(
     onNavigateBack: () -> Unit,
-    onPairingComplete: () -> Unit
+    onPairingComplete: () -> Unit,
+    setupViewModel: WaliSetupViewModel = viewModel()
 ) {
+    val isDemo = com.chat.ketukprojectmap.BuildConfig.DEMO_MODE
+    val uiState by setupViewModel.uiState.collectAsState()
     val colors = KetukTheme.colors
-    var isPairing by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
-    // Jika sedang Loading Pairing, otomatis lanjut setelah 2 detik
-    LaunchedEffect(isPairing) {
-        if (isPairing) {
+    var isDemoPairing by rememberSaveable { mutableStateOf(false) }
+
+    // Mode demo: jika sedang Loading Pairing, otomatis lanjut setelah 2 detik
+    LaunchedEffect(isDemo, isDemoPairing) {
+        if (isDemo && isDemoPairing) {
             delay(2000L)
             onPairingComplete()
         }
     }
 
-    if (isPairing) {
+    // Mode full: otomatis generate kode pairing saat layar dibuka
+    LaunchedEffect(isDemo, uiState.isLoading, uiState.activeElder?.id) {
+        if (!isDemo && !uiState.isLoading) {
+            setupViewModel.generatePairingCode(forceNew = false)
+        }
+    }
+
+    // Mode full: polling ringan tiap 3 detik (berhenti otomatis saat keluar layar / kode diklaim)
+    LaunchedEffect(isDemo, uiState.pairingCode, uiState.isPairingClaimed) {
+        if (!isDemo && !uiState.pairingCode.isNullOrBlank() && !uiState.isPairingClaimed) {
+            while (true) {
+                delay(3000L)
+                val claimed = setupViewModel.pollPairingStatus()
+                if (claimed) break
+            }
+        }
+    }
+
+    // Mode full: begitu Oma/Opa berhasil klaim, tampilkan konfirmasi singkat lalu lanjut
+    LaunchedEffect(isDemo, uiState.isPairingClaimed) {
+        if (!isDemo && uiState.isPairingClaimed) {
+            delay(1400L)
+            onPairingComplete()
+        }
+    }
+
+    val elderDisplayName = if (isDemo) {
+        DummyData.defaultElder.nickname
+    } else {
+        uiState.activeElder?.let { "${it.callName} ${it.fullName.substringBefore(' ')}".trim() }
+            ?: "Oma/Opa"
+    }
+
+    val qrBitmap = remember(uiState.pairingCode) {
+        uiState.pairingCode?.let { code ->
+            QrBitmapGenerator.generateQrImageBitmap(
+                payload = QrBitmapGenerator.buildPayload(code),
+                sizePx = 512
+            )
+        }
+    }
+
+    if (isDemo && isDemoPairing) {
         BackHandler(enabled = true) { /* no-op: abaikan back selama loading pairing */ }
         LoadingPairingWaliContent()
     } else {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(colors.screenBackground)
-                .systemBarsPadding()
-        ) {
-            Spacer(modifier = Modifier.height(24.dp))
-
+        Scaffold(
+            containerColor = colors.screenBackground,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        ) { innerPadding ->
             Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 32.dp)
+                    .fillMaxSize()
+                    .padding(innerPadding)
             ) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                FadeSlideIn(delayMillis = 0) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "QR Wali ${DummyData.defaultElder.nickname}",
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.textPrimary
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Arahkan QR ke HP Oma/Opa untuk mengakses",
-                            fontSize = 12.sp,
-                            color = colors.textPrimary.copy(alpha = 0.8f)
-                        )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 32.dp)
+                ) {
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    FadeSlideIn(delayMillis = 0) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "QR Wali $elderDisplayName",
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.textPrimary
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Arahkan QR ke HP Oma/Opa untuk menghubungkan perangkat",
+                                fontSize = 12.sp,
+                                color = colors.textPrimary.copy(alpha = 0.8f)
+                            )
+                        }
                     }
+
+                    Spacer(modifier = Modifier.height(24.dp))
+
+                    // Kartu QR (selalu berlatar putih qrSurface agar mudah dipindai di Dark Mode)
+                    FadeSlideIn(delayMillis = 80) {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f),
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = colors.qrSurface),
+                            border = BorderStroke(1.dp, colors.divider),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                when {
+                                    isDemo -> {
+                                        Image(
+                                            painter = painterResource(R.drawable.qr_pairing),
+                                            contentDescription = "QR Pairing Wali Oma Diyas",
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Fit
+                                        )
+                                    }
+
+                                    uiState.isPairingClaimed -> {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CheckCircle,
+                                                contentDescription = "Terhubung",
+                                                tint = HijauDaun,
+                                                modifier = Modifier.size(64.dp)
+                                            )
+                                            Spacer(modifier = Modifier.height(12.dp))
+                                            Text(
+                                                text = "Perangkat Terhubung!",
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Arang,
+                                                textAlign = TextAlign.Center
+                                            )
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = "Melanjutkan ke pemilihan penjaga terdekat...",
+                                                fontSize = 12.sp,
+                                                color = Arang.copy(alpha = 0.7f),
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
+                                    }
+
+                                    uiState.isGeneratingPairingCode -> {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            CircularProgressIndicator(color = Terakota)
+                                            Spacer(modifier = Modifier.height(12.dp))
+                                            Text(
+                                                text = "Membuat kode QR pairing...",
+                                                fontSize = 13.sp,
+                                                color = Arang
+                                            )
+                                        }
+                                    }
+
+                                    !uiState.pairingError.isNullOrBlank() -> {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier.padding(horizontal = 8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.WifiOff,
+                                                contentDescription = null,
+                                                tint = Terakota,
+                                                modifier = Modifier.size(44.dp)
+                                            )
+                                            Spacer(modifier = Modifier.height(10.dp))
+                                            Text(
+                                                text = uiState.pairingError.orEmpty(),
+                                                fontSize = 13.sp,
+                                                color = Arang,
+                                                textAlign = TextAlign.Center,
+                                                lineHeight = 18.sp
+                                            )
+                                            Spacer(modifier = Modifier.height(14.dp))
+                                            Button(
+                                                onClick = { setupViewModel.generatePairingCode(forceNew = true) },
+                                                shape = RoundedCornerShape(50),
+                                                colors = ButtonDefaults.buttonColors(containerColor = Terakota)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Refresh,
+                                                    contentDescription = null,
+                                                    tint = colors.onAccent,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Coba Lagi", color = colors.onAccent, fontSize = 12.sp)
+                                            }
+                                        }
+                                    }
+
+                                    qrBitmap != null -> {
+                                        Image(
+                                            bitmap = qrBitmap,
+                                            contentDescription = "QR Pairing ${uiState.pairingCode}",
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Fit
+                                        )
+                                    }
+
+                                    else -> {
+                                        CircularProgressIndicator(color = Terakota)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (!isDemo && !uiState.pairingCode.isNullOrBlank() && !uiState.isPairingClaimed) {
+                        val activeCode = uiState.pairingCode.orEmpty()
+                        val isExpired = uiState.pairingExpiresAtMillis in 1..System.currentTimeMillis()
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        FadeSlideIn(delayMillis = 120) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
+                                border = BorderStroke(1.dp, colors.divider),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = "Kode Pairing Manual",
+                                        fontSize = 11.sp,
+                                        color = colors.textSecondary
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = activeCode,
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 2.sp,
+                                        color = Terakota
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = if (isExpired) {
+                                            "Kode kedaluwarsa. Tekan Buat Kode Baru."
+                                        } else {
+                                            "Berlaku 15 menit \u2022 Menunggu pemindaian dari HP Oma/Opa..."
+                                        },
+                                        fontSize = 11.sp,
+                                        color = if (isExpired) MaterialTheme.colorScheme.error else colors.textSecondary,
+                                        textAlign = TextAlign.Center
+                                    )
+
+                                    Spacer(modifier = Modifier.height(12.dp))
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                copyToClipboard(
+                                                    context = context,
+                                                    label = "Kode Pairing Ketuk",
+                                                    text = activeCode
+                                                )
+                                                scope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar("Kode $activeCode disalin ke clipboard")
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(50),
+                                            border = BorderStroke(1.dp, colors.divider)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ContentCopy,
+                                                contentDescription = null,
+                                                tint = colors.textPrimary,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Salin Kode", fontSize = 12.sp, color = colors.textPrimary)
+                                        }
+
+                                        Button(
+                                            onClick = {
+                                                val payload = QrBitmapGenerator.buildPayload(activeCode)
+                                                sharePlainText(
+                                                    context = context,
+                                                    subject = "Kode Pairing Ketuk - $elderDisplayName",
+                                                    text = "Masukkan kode pairing Ketuk berikut di HP $elderDisplayName:\nKode: $activeCode\nTautan: $payload"
+                                                )
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(50),
+                                            colors = ButtonDefaults.buttonColors(containerColor = Terakota)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Share,
+                                                contentDescription = null,
+                                                tint = colors.onAccent,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Bagikan", fontSize = 12.sp, color = colors.onAccent)
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    TextButton(
+                                        onClick = { setupViewModel.generatePairingCode(forceNew = true) },
+                                        enabled = !uiState.isGeneratingPairingCode
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = null,
+                                            tint = Terakota,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Buat Kode Baru",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Terakota
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(20.dp))
                 }
 
-                Spacer(modifier = Modifier.height(28.dp))
-
-                // QR tetap berlatar putih (qrSurface) agar dapat dipindai di mode gelap
-                FadeSlideIn(delayMillis = 80) {
-                    Card(
+                if (isDemo) {
+                    // TODO(tim): Tombol simulasi pindai ditambahkan agar alur demo bisa lanjut ke Loading Pairing -> Pilih Penjaga
+                    FadeSlideIn(
+                        delayMillis = 160,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(1f),
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = colors.qrSurface),
-                        border = BorderStroke(1.dp, colors.divider),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                            .padding(horizontal = 32.dp, vertical = 20.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(28.dp),
-                            contentAlignment = Alignment.Center
+                        KetukButton(
+                            text = "Simulasikan Pindai",
+                            onClick = { isDemoPairing = true }
+                        )
+                    }
+                } else {
+                    FadeSlideIn(
+                        delayMillis = 160,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 32.dp, vertical = 12.dp)
+                    ) {
+                        TextButton(
+                            onClick = onPairingComplete,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Image(
-                                painter = painterResource(R.drawable.qr_pairing),
-                                contentDescription = "QR Pairing Wali Oma Diyas",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Fit
+                            Text(
+                                text = "Lanjut atur Penjaga dulu",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.textSecondary
                             )
                         }
                     }
                 }
             }
-
-            // TODO(tim): Tombol simulasi pindai ditambahkan agar alur demo bisa lanjut ke Loading Pairing -> Pilih Penjaga
-            FadeSlideIn(
-                delayMillis = 160,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 32.dp, vertical = 24.dp)
-            ) {
-                KetukButton(
-                    text = "Simulasikan Pindai",
-                    onClick = { isPairing = true }
-                )
-            }
         }
     }
+}
+
+private fun sharePlainText(context: Context, subject: String, text: String) {
+    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    val chooser = Intent.createChooser(sendIntent, subject).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(chooser) }
+}
+
+private fun copyToClipboard(context: Context, label: String, text: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
 }
 
 @Composable
@@ -1159,6 +1511,7 @@ fun PilihPenjagaScreen(
     val isDemo = com.chat.ketukprojectmap.BuildConfig.DEMO_MODE
     val uiState by setupViewModel.uiState.collectAsState()
     val colors = KetukTheme.colors
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 

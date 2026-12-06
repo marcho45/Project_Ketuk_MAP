@@ -8,6 +8,7 @@ import com.chat.ketukprojectmap.data.local.entity.CircleMemberEntity
 import com.chat.ketukprojectmap.data.local.entity.ElderEntity
 import com.chat.ketukprojectmap.data.local.entity.GuardianEntity
 import com.chat.ketukprojectmap.data.local.entity.UserProfileEntity
+import com.chat.ketukprojectmap.data.remote.dto.TimestampMapper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,7 +30,12 @@ data class WaliSetupUiState(
     val waliDisplayName: String = "",
     val activeElder: ElderEntity? = null,
     val circleMembers: List<CircleMemberEntity> = emptyList(),
-    val guardians: List<GuardianEntity> = emptyList()
+    val guardians: List<GuardianEntity> = emptyList(),
+    val pairingCode: String? = null,
+    val pairingExpiresAtMillis: Long = 0L,
+    val isGeneratingPairingCode: Boolean = false,
+    val pairingError: String? = null,
+    val isPairingClaimed: Boolean = false
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -37,7 +43,9 @@ class WaliSetupViewModel(
     application: Application
 ) : AndroidViewModel(application) {
 
-    private val repository = (application as? KetukApplication)?.appContainer?.repository
+    private val appContainer = (application as? KetukApplication)?.appContainer
+    private val repository = appContainer?.repository
+    private val networkMonitor = appContainer?.networkMonitor
 
     private val _uiState = MutableStateFlow(
         WaliSetupUiState(isLoading = !com.chat.ketukprojectmap.BuildConfig.DEMO_MODE && repository != null)
@@ -354,6 +362,123 @@ class WaliSetupViewModel(
                     )
                 }
             }
+        }
+    }
+
+    // ===== QR Pairing Nyata (Generate & Polling Status Claim) =====
+
+    fun generatePairingCode(forceNew: Boolean = false) {
+        val repo = repository ?: return
+        val current = _uiState.value
+        if (current.isGeneratingPairingCode) return
+        if (!forceNew && !current.pairingCode.isNullOrBlank() &&
+            current.pairingExpiresAtMillis > System.currentTimeMillis()
+        ) {
+            return
+        }
+
+        if (networkMonitor?.isOnline?.value == false) {
+            _uiState.update {
+                it.copy(
+                    isGeneratingPairingCode = false,
+                    pairingError = "Pairing QR memerlukan koneksi internet. Aktifkan internet lalu coba lagi."
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isGeneratingPairingCode = true,
+                    pairingError = null,
+                    isPairingClaimed = false
+                )
+            }
+            try {
+                val prefs = repo.getCachedUserPreferences()
+                val userId = prefs.userId
+                val elderId = _uiState.value.activeElder?.id ?: prefs.activeElderId
+
+                if (userId.isNullOrBlank() || elderId.isNullOrBlank()) {
+                    _uiState.update {
+                        it.copy(
+                            isGeneratingPairingCode = false,
+                            pairingError = "Data Oma/Opa belum ditemukan. Lengkapi Detail Oma/Opa terlebih dahulu."
+                        )
+                    }
+                    return@launch
+                }
+
+                // Pastikan record Elder di Room sudah terdorong ke Supabase sebelum membuat pairing_codes (FK elder_id)
+                repo.triggerSyncNow()
+
+                val created = repo.generatePairingCode(
+                    elderId = elderId,
+                    createdBy = userId,
+                    expiresInMinutes = 15L
+                )
+
+                if (created == null) {
+                    _uiState.update {
+                        it.copy(
+                            isGeneratingPairingCode = false,
+                            pairingError = "Gagal membuat kode QR di server. Coba lagi."
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isGeneratingPairingCode = false,
+                            pairingCode = created.code,
+                            pairingExpiresAtMillis = TimestampMapper.toEpochMillis(created.expiresAt),
+                            pairingError = null,
+                            isPairingClaimed = created.claimedBy != null
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val msg = e.message.orEmpty().lowercase()
+                val friendly = if ("network" in msg || "unable to resolve" in msg || "timeout" in msg || "connect" in msg) {
+                    "Pairing QR memerlukan koneksi internet. Periksa koneksi lalu coba lagi."
+                } else {
+                    "Gagal membuat kode pairing QR. Coba lagi."
+                }
+                _uiState.update {
+                    it.copy(
+                        isGeneratingPairingCode = false,
+                        pairingError = friendly
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Mengecek status `claimed_by` pada kode QR aktif (dipanggil periodik tiap 3 detik dari UI).
+     * Mengembalikan true bila perangkat Oma/Opa sudah mengklaim kode.
+     */
+    suspend fun pollPairingStatus(): Boolean {
+        val repo = repository ?: return false
+        val code = _uiState.value.pairingCode ?: return false
+        if (_uiState.value.isPairingClaimed) return true
+        if (networkMonitor?.isOnline?.value == false) return false
+
+        return try {
+            val latest = repo.fetchPairingCode(code)
+            if (latest?.claimedBy != null) {
+                _uiState.update { it.copy(isPairingClaimed = true) }
+                runCatching { repo.triggerSyncNow() }
+                true
+            } else {
+                false
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
         }
     }
 }

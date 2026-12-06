@@ -479,6 +479,10 @@ class KetukRepository(
         remote.createPairingCode(dto)
     }
 
+    suspend fun fetchPairingCode(code: String): PairingCodeDto? = withContext(Dispatchers.IO) {
+        remote.fetchPairingCodeByCode(code)
+    }
+
     suspend fun claimPairingCode(
         code: String,
         userId: String
