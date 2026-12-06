@@ -1,6 +1,6 @@
 # Project Summary - Ketuk Project MAP
 
-**Terakhir diperbarui:** 2026-12-07 (Tahap 4 UAS — Fitur Native #1: QR Pairing Nyata ZXing + CameraX + ML Kit + Native Share/Clipboard)
+**Terakhir diperbarui:** 2026-12-07 (Tahap 5 UAS — Fitur Native #2: GPS + OSMDroid + Local Notifications + Battery/Heartbeat & Integrasi End-to-End Oma/Opa, Lokasi Wali, dan Penjaga)
 
 ---
 
@@ -21,6 +21,7 @@
 - **Bahasa & Build:** Kotlin `2.2.10`, AGP `9.4.1`, KSP `2.3.6`, Compose BOM `2026.02.01`
 - **Offline-First & Background:** Room `2.8.5`, DataStore Preferences `1.3.0`, WorkManager `2.12.0`
 - **Native QR & Camera (Flavor `full`):** ZXing Core `3.5.4`, CameraX `1.7.0`, ML Kit Barcode Scanning `17.3.0`
+- **Native GPS & Maps (Flavor `full`):** Google Play Services Location `21.4.0`, OSMDroid `6.1.20` (offline tile cache)
 - **Backend (Flavor `full`):** Supabase Kotlin SDK BOM `3.2.6` (`auth-kt`, `postgrest-kt`, `compose-auth`), Ktor Client Android `3.3.1`
 - **SDK:** `minSdk = 26`, `compileSdk = 37`, `targetSdk = 37`
 - **Package Name:** `com.chat.ketukprojectmap` (variant `demo`: `com.chat.ketukprojectmap.demo`)
@@ -57,6 +58,12 @@ com.chat.ketukprojectmap/
 │   ├── model/                          # Model data Home & Lokasi
 │   │   ├── HomeSampleData.kt
 │   │   └── LokasiSampleData.kt
+│   ├── nativehelper/                   # (BARU Tahap 5 UAS) Helper fitur native perangkat
+│   │   ├── LocationHelper.kt           # FusedLocationProviderClient + Geocoder
+│   │   ├── BatteryHelper.kt            # BatteryManager pembacaan baterai nyata
+│   │   ├── KetukNotificationHelper.kt  # Channel & Local Notifications Android 13+ safe
+│   │   ├── NativeIntentHelper.kt       # Intent geo: peta & tel: dialer
+│   │   └── OmaHeartbeatWorker.kt       # Periodic WorkManager (15m) baterai/GPS Oma
 │   ├── remote/
 │   │   ├── SupabaseProvider.kt         # Lazy SupabaseClient (hanya diakses saat DEMO_MODE == false)
 │   │   ├── KetukRemoteDataSource.kt    # (BARU Tahap 2 UAS) Wrapper Postgrest 8 tabel + idempotent upsert
@@ -81,7 +88,9 @@ com.chat.ketukprojectmap/
     │   ├── KetukSecondaryButton.kt
     │   ├── KetukTextField.kt
     │   ├── StatusChip.kt
-    │   └── SyncStatusIndicator.kt      # (BARU Tahap 2 UAS) SyncStatusBadge 5 state Light/Dark
+    │   ├── SyncStatusIndicator.kt      # (BARU Tahap 2 UAS) SyncStatusBadge 5 state Light/Dark
+    │   ├── QrBitmapGenerator.kt        # (BARU Tahap 4 UAS) Generator QR ZXing + parser payload
+    │   └── KetukOsmMap.kt              # (BARU Tahap 5 UAS) Peta interaktif OSMDroid + controller + cache lokal
     ├── screens/
     │   ├── splash/SplashScreen.kt
     │   ├── onboarding/ (OnboardingScreen.kt, OnboardingViewModel.kt)
@@ -144,5 +153,6 @@ com.chat.ketukprojectmap/
 - **Tahap 2 UAS (Selesai):** `KetukRemoteDataSource` (8 tabel), mesin auto-sync (`NetworkMonitor`, `SyncScheduler`, `KetukSyncManager`, `KetukSyncWorker`), `KetukRepository` Full CRUD offline-first, `KetukAppContainer`/`KetukApplication`, dan komponen `SyncStatusBadge`.
 - **Tahap 3 UAS (Selesai):** Sesi offline startup di `SplashScreen`/`KetukNavHost`, sinkronisasi profil auth ke DataStore/Room, serta integrasi penuh Setup Wali (`DetailOmaOpa`, `CircleKeluarga`, `PilihPenjaga`) dan Core Wali (`Home`, `Riwayat`, `DetailAlert`, `Notifikasi`, `Profile`) ke `KetukRepository` + `SyncStatusBadge`.
 - **Tahap 4 UAS (Selesai):** Fitur Native QR Pairing nyata (`QrBitmapGenerator` ZXing `3.5.4`, `QrWaliScreen` polling 3 detik + `Intent.ACTION_SEND` & `ClipboardManager`, `OmaViewModel` + `ScanQrScreen` CameraX `1.7.0` + ML Kit `17.3.0` + runtime permission `CAMERA` & manual fallback).
-- **Tahap 5 UAS (Berikutnya):** Alur Oma/Opa & Penjaga offline-first, fitur native GPS/Maps/Sensor/Permissions (`OmaPermissionsScreen`, `OmaPassiveScreen`, `LokasiScreen`, Penjaga), dan automated tests.
+- **Tahap 5 UAS (Selesai):** Fitur Native #2 (`play-services-location:21.4.0`, `osmdroid-android:6.1.20`, `LocationHelper`, `BatteryHelper`, `KetukNotificationHelper`, `NativeIntentHelper`, `OmaHeartbeatWorker`, `KetukOsmMap`) serta integrasi end-to-end Offline-First pada `OmaPermissionsScreen`, `OmaPassiveScreen`, `LokasiScreen`, `GuardianHomeScreen`, `GuardianLokasiScreen`, `GuardianLocationHistoryScreen`, dan `GuardianProfileScreen`.
+- **Tahap 6 UAS (Berikutnya):** Automated tests (Unit & Instrumentation), audit performa/lint, dan persiapan deliverables final UAS.
 

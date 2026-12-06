@@ -12,6 +12,7 @@ import com.chat.ketukprojectmap.data.local.entity.GuardianEntity
 import com.chat.ketukprojectmap.data.local.entity.LocationLogEntity
 import com.chat.ketukprojectmap.data.local.entity.NotificationEntity
 import com.chat.ketukprojectmap.data.local.entity.UserProfileEntity
+import com.chat.ketukprojectmap.data.nativehelper.OmaHeartbeatScheduler
 import com.chat.ketukprojectmap.data.remote.KetukRemoteDataSource
 import com.chat.ketukprojectmap.data.remote.SupabaseProvider
 import com.chat.ketukprojectmap.data.remote.dto.PairingCodeDto
@@ -592,6 +593,7 @@ class KetukRepository(
     /** Menghapus seluruh cache Room & sesi DataStore saat logout agar akun berikutnya bersih. */
     suspend fun clearLocalDataOnLogout() = withContext(Dispatchers.IO) {
         SyncScheduler.cancelAllSync(appContext)
+        OmaHeartbeatScheduler.cancel(appContext)
         database.locationLogDao().clearAll()
         database.notificationDao().clearAll()
         database.activityLogDao().clearAll()

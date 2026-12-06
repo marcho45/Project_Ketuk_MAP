@@ -1,3 +1,37 @@
+### [2026-12-07 03:28] Tahap 5 UAS: Fitur Native #2 (GPS, OSMDroid, Local Notifications, Battery/Heartbeat) & Integrasi End-to-End Oma/Opa, Lokasi Wali, dan Penjaga
+- Alasan/permintaan: Menyelesaikan fitur native #2 (GPS FusedLocationProviderClient + Geocoder, peta interaktif OSMDroid tanpa API key dengan local tile caching, Android Local Notifications, pembacaan baterai nyata + WorkManager heartbeat Oma, serta Android Native Intents rute & telepon) dan menghubungkan seluruh layar Oma/Opa, Lokasi Wali, dan Penjaga secara end-to-end ke Room Single Source of Truth + Auto-Sync Supabase pada flavor `full` (`!BuildConfig.DEMO_MODE`), tanpa merusak flavor `demo` (UTS).
+- File diubah:
+  * `app/src/main/AndroidManifest.xml`: Menambahkan izin `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `POST_NOTIFICATIONS`, dan `ACTIVITY_RECOGNITION`.
+  * `gradle/libs.versions.toml` & `app/build.gradle.kts`: Menambahkan `com.google.android.gms:play-services-location:21.4.0` dan `org.osmdroid:osmdroid-android:6.1.20`.
+  * `app/src/main/java/com/chat/ketukprojectmap/data/model/LokasiSampleData.kt`: Menyelaraskan `elderAge = 67`.
+  * Baru (`data/nativehelper/`):
+    - `LocationHelper.kt`: Pembacaan GPS nyata via `FusedLocationProviderClient` + reverse geocoding `Geocoder` (aman API 33+ dan <33, fallback koordinat default Gading Serpong).
+    - `BatteryHelper.kt`: Pembacaan persentase baterai perangkat nyata via `BatteryManager` + fallback sticky broadcast `ACTION_BATTERY_CHANGED`.
+    - `KetukNotificationHelper.kt`: Pembuatan channel `ketuk_alerts` (HIGH) & `ketuk_checkin` (DEFAULT) dan pengiriman Local Notification Android 13+ safe (`POST_NOTIFICATIONS`).
+    - `NativeIntentHelper.kt`: Pembuka navigasi peta (`Intent.ACTION_VIEW` `geo:` dengan fallback web OpenStreetMap) dan panggilan telepon (`Intent.ACTION_DIAL` `tel:`).
+    - `OmaHeartbeatWorker.kt`: `CoroutineWorker` + `OmaHeartbeatScheduler` (15 menit) khusus peran `oma_opa` untuk memperbarui baterai, `lastActiveAt`, dan GPS berkala ke Room -> auto-sync.
+  * `KetukApplication.kt` & `KetukRepository.kt`: Inisialisasi channel notifikasi di `onCreate()` dan pembatalan `OmaHeartbeatScheduler.cancel()` pada `clearLocalDataOnLogout()`.
+  * `ui/screens/oma/OmaViewModel.kt` & `OmaScreens.kt`:
+    - `OmaPermissionsScreen` (`full`): Permintaan multi-izin runtime (`RequestMultiplePermissions`), badge status tiap izin (`Diizinkan` / `Belum`), re-check saat `ON_RESUME`, penanganan penolakan dengan tombol `"Buka Pengaturan"`, serta memulai `OmaHeartbeatScheduler` saat lanjut.
+    - `OmaPassiveScreen` (`full`): Menampilkan `SyncStatusBadge`, chip baterai nyata (`Baterai XX%`), nama & status elder reaktif dari Room, serta aksi nyata `"Saya baik-baik saja"`, `"Saya butuh bantuan"` (L3 + `NotificationEntity` + Local Notification darurat), dan 3 `"Kirim Pesan Cepat"`.
+  * Baru: `ui/components/KetukOsmMap.kt` — Komponen Compose `KetukOsmMap` + `KetukOsmMapController` (Zoom In, Zoom Out, Recenter) membungkus OSMDroid `MapView` dengan tile cache di `context.cacheDir` (tanpa izin storage), `LocalInspectionMode` safe untuk `@Preview`, dan lifecycle `ON_RESUME`/`ON_PAUSE`/`onDetach`.
+  * `ui/screens/lokasi/LokasiViewModel.kt` & `LokasiScreen.kt`: Observasi Room reaktif (`ElderEntity`, `GuardianEntity`, `LocationLogEntity`), peta interaktif `KetukOsmMap` + kontrol Zoom/Recenter, tombol `"Ambil Lokasi GPS"` (dengan runtime permission & denial handling), `"Lihat Rute"` (`geo:` Intent), serta `"Hubungi Oma"` & klik kartu Penjaga (`ACTION_DIAL`).
+  * `ui/screens/guardian/GuardianViewModel.kt`, `GuardianHomeScreen.kt`, `GuardianLokasiScreen.kt`, `GuardianLocationHistoryScreen.kt`, & `GuardianProfileScreen.kt`:
+    - Integrasi end-to-end ke Room (`UserProfile`, `Guardian`, `Elder`, `ActivityLog`, `LocationLog` 7 hari, `Notification` unread count) + `SyncStatusBadge`.
+    - `GuardianHomeScreen`: Banner reaktif status Oma/L3, konfirmasi `"Oma aman"` & `"Butuh bantuan"` (L3 + Local Notification darurat), mini peta OSMDroid, aksi cepat `"Lacak"` (`geo:`) & `"Hubungi"` (`tel:`), serta Loading/Empty state.
+    - `GuardianLokasiScreen`: Peta interaktif OSMDroid + tombol Kompas/Recenter, Zoom In/Out, `"Buka Rute"`, `"Hubungi Wali"`, dan `"Catat Lokasi Kunjungan"` (GPS -> Room).
+    - `GuardianLocationHistoryScreen`: Observasi `LocationLogEntity` 7 hari secara reaktif, Loading/Empty state, dan klik item membuka rute peta native.
+    - `GuardianProfileScreen`: Data profil & lansia asli, dialog **Edit Profil Penjaga** (Update nama & no HP -> Room -> auto-sync), label waktu sinkron terakhir, dan logout bersih.
+  * `docs/CHANGELOG_HISTORY.md` & `docs/PROJECT_SUMMARY.md`: Pembaruan catatan progres Tahap 5 UAS.
+- Dampak ke layar/fitur/rubrik:
+  * Seluruh 3 peran utama (**Wali**, **Oma/Opa**, **Penjaga**) pada flavor `full` kini terhubung penuh secara Offline-First (Room Single Source of Truth + Auto-Sync Supabase) tanpa layar dummy-only.
+  * Memenuhi penuh kriteria **Native Device Feature Integration** (Kamera/QR, GPS + Geocoder, Peta OSMDroid + offline tile cache, Local Notifications, BatteryManager + WorkManager Heartbeat, serta Share/Clipboard/Maps/Dialer Intents).
+  * Flavor `demo` (UTS) tetap 100% utuh (`peta_lokasi.png` & data dummy).
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin`: BUILD SUCCESSFUL in 1m 38s (0 errors, 0 warnings)
+
+---
+
 ### [2026-12-07 03:00] Tahap 4 UAS: Fitur Native #1 — QR Pairing Nyata (ZXing Generator, CameraX + ML Kit Scanner, Runtime Permission CAMERA, & Native Share/Clipboard)
 - Alasan/permintaan: Mengimplementasikan fitur native QR Pairing nyata secara end-to-end antara Wali (`QrWaliScreen`) dan Oma/Opa (`ScanQrScreen`) pada flavor `full` (`!BuildConfig.DEMO_MODE`) dengan penanganan runtime permission, denial, lifecycle kamera, dan native Share/Clipboard tanpa merusak simulasi UTS pada flavor `demo`.
 - File diubah:

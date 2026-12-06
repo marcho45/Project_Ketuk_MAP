@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
@@ -31,23 +32,55 @@ import com.chat.ketukprojectmap.data.dummy.DummyData
 import com.chat.ketukprojectmap.ui.components.FadeSlideIn
 import com.chat.ketukprojectmap.ui.components.KetukDarkModeCard
 import com.chat.ketukprojectmap.ui.components.KetukLogoutButton
+import com.chat.ketukprojectmap.ui.components.SyncStatusBadge
 import com.chat.ketukprojectmap.ui.screens.profile.ProfileViewModel
 import com.chat.ketukprojectmap.ui.theme.KetukTheme
 import com.chat.ketukprojectmap.ui.theme.Terakota
+import kotlinx.coroutines.launch
 
 // TODO(tim): Layar Profil Penjaga tidak memiliki frame khusus di Figma 05;
 // dibuat mengikuti sistem desain Ketuk, memuat info Markolintang, lansia yang dijaga, switch tema, dan logout
 @Composable
 fun GuardianProfileScreen(
     onLogout: () -> Unit = {},
-    profileViewModel: ProfileViewModel = viewModel()
+    viewModel: GuardianViewModel = viewModel(),
+    profileViewModel: ProfileViewModel = viewModel(),
+    snackbarHostState: SnackbarHostState? = null
 ) {
+    val isDemo = com.chat.ketukprojectmap.BuildConfig.DEMO_MODE
     val colors = KetukTheme.colors
-    val guardian = DummyData.primaryGuardian
-    val elder = DummyData.defaultElder
+    val scope = rememberCoroutineScope()
+    val uiState by viewModel.uiState.collectAsState()
+    val syncUiState by viewModel.syncUiState.collectAsState()
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val isLoggingOut by profileViewModel.isLoggingOut.collectAsState()
     var showLogoutDialog by rememberSaveable { mutableStateOf(false) }
+    var showEditDialog by rememberSaveable { mutableStateOf(false) }
+    var editName by rememberSaveable { mutableStateOf("") }
+    var editPhone by rememberSaveable { mutableStateOf("") }
+
+    val guardianName = if (isDemo) DummyData.primaryGuardian.name else uiState.guardianName
+    val guardianEmail = if (isDemo) "penjaga@ketuk.app" else uiState.guardianEmail
+    val guardianPhone = if (isDemo) DummyData.primaryGuardian.phone else uiState.guardianPhone
+    val elderDisplayName = if (isDemo) {
+        "${DummyData.defaultElder.nickname} (${DummyData.defaultElder.fullName})"
+    } else if (uiState.elderFullName.isNotBlank() && uiState.elderFullName != "-") {
+        "${uiState.elderName} (${uiState.elderFullName})"
+    } else {
+        uiState.elderName
+    }
+    val elderSubtitle = if (isDemo) {
+        "${DummyData.defaultElder.age} Tahun • 170 m darimu"
+    } else if (uiState.elderAge > 0) {
+        "${uiState.elderAge} Tahun • ${uiState.guardianDistanceText} darimu"
+    } else {
+        "Belum terhubung ke profil Oma/Opa"
+    }
+    val elderAddressLine = if (isDemo) {
+        "${DummyData.defaultElder.area} - ${DummyData.defaultElder.address}"
+    } else {
+        uiState.elderAddress
+    }
 
     Column(
         modifier = Modifier
@@ -59,19 +92,39 @@ fun GuardianProfileScreen(
     ) {
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Judul Tab
+        // Judul Tab + SyncStatusBadge
         FadeSlideIn(delayMillis = 0) {
-            Text(
-                text = "Profil Penjaga",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = colors.textPrimary
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Profil Penjaga",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
+                    )
+                    if (!isDemo) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Sinkron terakhir: ${uiState.lastSyncedLabel}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
+                    }
+                }
+                if (!isDemo) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    SyncStatusBadge(state = syncUiState)
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // KARTU 1: Info Akun Penjaga (Markolintang)
+        // KARTU 1: Info Akun Penjaga
         FadeSlideIn(delayMillis = 80) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -101,7 +154,7 @@ fun GuardianProfileScreen(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = guardian.name,
+                                text = guardianName,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.textPrimary
@@ -117,6 +170,22 @@ fun GuardianProfileScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Terakota
+                                )
+                            }
+                        }
+
+                        if (!isDemo) {
+                            IconButton(
+                                onClick = {
+                                    editName = guardianName
+                                    editPhone = if (guardianPhone == "-") "" else guardianPhone
+                                    showEditDialog = true
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "Edit Profil Penjaga",
+                                    tint = Terakota
                                 )
                             }
                         }
@@ -136,7 +205,7 @@ fun GuardianProfileScreen(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "penjaga@ketuk.app",
+                            text = guardianEmail,
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.textPrimary
                         )
@@ -153,7 +222,7 @@ fun GuardianProfileScreen(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = guardian.phone,
+                            text = guardianPhone,
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.textPrimary
                         )
@@ -211,7 +280,11 @@ fun GuardianProfileScreen(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
-                        text = "Radius kesiapan 200 m di sekitar Jl. Syeckh Nawawi Albantani. Notifikasi ketuk pintu akan langsung berdering saat eskalasi L3.",
+                        text = if (isDemo) {
+                            "Radius kesiapan 200 m di sekitar Jl. Syeckh Nawawi Albantani. Notifikasi ketuk pintu akan langsung berdering saat eskalasi L3."
+                        } else {
+                            "Radius kesiapan ${uiState.guardianDistanceText} di sekitar $elderAddressLine. Notifikasi ketuk pintu akan langsung berdering saat eskalasi L3."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
@@ -221,7 +294,7 @@ fun GuardianProfileScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // KARTU 3: Lansia yang Dipantau (Oma Diyas)
+        // KARTU 3: Lansia yang Dipantau
         FadeSlideIn(delayMillis = 240) {
             Column {
                 Text(
@@ -244,7 +317,7 @@ fun GuardianProfileScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Image(
                                 painter = painterResource(R.drawable.oma_avatar),
-                                contentDescription = elder.nickname,
+                                contentDescription = elderDisplayName,
                                 modifier = Modifier
                                     .size(54.dp)
                                     .clip(CircleShape),
@@ -255,14 +328,14 @@ fun GuardianProfileScreen(
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${elder.nickname} (${elder.fullName})",
+                                    text = elderDisplayName,
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = colors.textPrimary
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "${elder.age} Tahun • 170 m darimu",
+                                    text = elderSubtitle,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.textSecondary
                                 )
@@ -283,7 +356,7 @@ fun GuardianProfileScreen(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "${elder.area} - ${elder.address}",
+                                text = elderAddressLine,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textPrimary
                             )
@@ -315,6 +388,69 @@ fun GuardianProfileScreen(
                 loadingText = "Keluar..."
             )
         }
+    }
+
+    // Dialog Edit Profil Penjaga (khusus flavor full)
+    if (showEditDialog && !isDemo) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!uiState.isSubmitting) showEditDialog = false
+            },
+            containerColor = colors.cardSurface,
+            title = {
+                Text(
+                    text = "Edit Profil Penjaga",
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = editName,
+                        onValueChange = { editName = it },
+                        label = { Text("Nama Lengkap") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editPhone,
+                        onValueChange = { editPhone = it },
+                        label = { Text("Nomor Telepon") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !uiState.isSubmitting && editName.isNotBlank(),
+                    onClick = {
+                        viewModel.updateGuardianProfile(editName, editPhone) { msg ->
+                            showEditDialog = false
+                            scope.launch {
+                                snackbarHostState?.currentSnackbarData?.dismiss()
+                                snackbarHostState?.showSnackbar(msg)
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        text = if (uiState.isSubmitting) "Menyimpan..." else "Simpan",
+                        color = Terakota,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !uiState.isSubmitting,
+                    onClick = { showEditDialog = false }
+                ) {
+                    Text("Batal", color = colors.textSecondary)
+                }
+            }
+        )
     }
 
     // Dialog Konfirmasi Keluar

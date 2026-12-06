@@ -106,6 +106,10 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation(libs.mlkit.barcode.scanning)
 
+    // GPS Location & Interactive OpenStreetMap (OSMDroid)
+    implementation(libs.play.services.location)
+    implementation(libs.osmdroid.android)
+
     // Supabase
     implementation(platform("io.github.jan-tennert.supabase:bom:3.2.6"))
     implementation("io.github.jan-tennert.supabase:auth-kt")

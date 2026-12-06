@@ -3,11 +3,12 @@ package com.chat.ketukprojectmap
 import android.app.Application
 import android.content.Context
 import com.chat.ketukprojectmap.data.KetukAppContainer
+import com.chat.ketukprojectmap.data.nativehelper.KetukNotificationHelper
 import com.chat.ketukprojectmap.data.sync.SyncScheduler
 
 /**
- * Entry point Application untuk inisialisasi [KetukAppContainer], pemantauan konektivitas,
- * dan penjadwalan background sync periodik pada flavor `full`.
+ * Entry point Application untuk inisialisasi [KetukAppContainer], channel notifikasi,
+ * pemantauan konektivitas, dan penjadwalan background sync periodik pada flavor `full`.
  */
 class KetukApplication : Application() {
 
@@ -17,6 +18,7 @@ class KetukApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         appContainer = KetukAppContainer(this)
+        KetukNotificationHelper.ensureChannels(this)
 
         if (!com.chat.ketukprojectmap.BuildConfig.DEMO_MODE) {
             appContainer.networkMonitor.start()

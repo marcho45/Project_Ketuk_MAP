@@ -12,7 +12,7 @@ data class LokasiData(
 object LokasiSampleData {
     val data = LokasiData(
         elderName = "Oma Diyas",
-        elderAge = 72,
+        elderAge = 67,
         elderLocation = "Gading Serpong",
         status = "Aman - Aktivitas Normal",
         guardianName = "Lintang Marko",

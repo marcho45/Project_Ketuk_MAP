@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -35,7 +36,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chat.ketukprojectmap.R
 import com.chat.ketukprojectmap.data.dummy.ActivityItem
 import com.chat.ketukprojectmap.data.dummy.DummyData
+import com.chat.ketukprojectmap.data.dummy.EscalationLevel
+import com.chat.ketukprojectmap.data.nativehelper.NativeIntentHelper
+import com.chat.ketukprojectmap.data.sync.SyncUiState
 import com.chat.ketukprojectmap.ui.components.FadeSlideIn
+import com.chat.ketukprojectmap.ui.components.KetukOsmMap
+import com.chat.ketukprojectmap.ui.components.SyncStatusBadge
 import com.chat.ketukprojectmap.ui.theme.ErrorMerah
 import com.chat.ketukprojectmap.ui.theme.KetukTheme
 import com.chat.ketukprojectmap.ui.theme.Terakota
@@ -60,10 +66,22 @@ fun GuardianHomeScreen(
     onLogout: () -> Unit = {}
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    val isDemo = com.chat.ketukprojectmap.BuildConfig.DEMO_MODE
     val uiState by viewModel.uiState.collectAsState()
+    val syncUiState by viewModel.syncUiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val colors = KetukTheme.colors
+
+    LaunchedEffect(uiState.errorMessage) {
+        val err = uiState.errorMessage
+        if (!isDemo && !err.isNullOrBlank()) {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(err)
+            viewModel.clearError()
+        }
+    }
 
     // Tab bawah: back dari tab selain Home kembali ke tab Home; back di Home keluar aplikasi
     BackHandler(enabled = selectedTab != 0) {
@@ -77,7 +95,9 @@ fun GuardianHomeScreen(
     ) {
         when (selectedTab) {
             0 -> GuardianHomeContent(
+                isDemo = isDemo,
                 uiState = uiState,
+                syncUiState = syncUiState,
                 onOpenNotifications = onOpenNotifications,
                 onNavigateBackToRole = onNavigateBackToRole,
                 onConfirmSafe = {
@@ -98,29 +118,68 @@ fun GuardianHomeScreen(
                 },
                 onOpenLocationTab = { selectedTab = 1 },
                 onQuickAction = { actionName ->
-                    scope.launch {
-                        snackbarHostState.currentSnackbarData?.dismiss()
-                        snackbarHostState.showSnackbar(
-                            if (actionName == "Lacak") {
-                                "Simulasi Mockup: Membuka navigasi rute ke Rumah Oma Diyas..."
-                            } else {
-                                "Simulasi Mockup: Menghubungi Nanda Valeri (+62 812 3456 7890)..."
-                            }
+                    if (isDemo) {
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(
+                                if (actionName == "Lacak") {
+                                    "Simulasi Mockup: Membuka navigasi rute ke Rumah Oma Diyas..."
+                                } else {
+                                    "Simulasi Mockup: Menghubungi Nanda Valeri (+62 812 3456 7890)..."
+                                }
+                            )
+                        }
+                    } else if (actionName == "Lacak") {
+                        val opened = NativeIntentHelper.openMapsRoute(
+                            context = context,
+                            latitude = uiState.latestLatitude,
+                            longitude = uiState.latestLongitude,
+                            label = uiState.elderName
                         )
+                        if (!opened) {
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar("Aplikasi peta tidak tersedia di perangkat ini.")
+                            }
+                        }
+                    } else {
+                        if (uiState.waliPhone.isBlank()) {
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar("Nomor telepon Wali belum tersedia.")
+                            }
+                        } else {
+                            val opened = NativeIntentHelper.openPhoneDialer(context, uiState.waliPhone)
+                            if (!opened) {
+                                scope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    snackbarHostState.showSnackbar("Gagal membuka aplikasi telepon.")
+                                }
+                            }
+                        }
                     }
                 },
                 onHistoryItemClick = { item ->
                     scope.launch {
                         snackbarHostState.currentSnackbarData?.dismiss()
-                        snackbarHostState.showSnackbar("Simulasi Mockup: ${item.title} (${item.timestamp})")
+                        snackbarHostState.showSnackbar(
+                            if (isDemo) {
+                                "Simulasi Mockup: ${item.title} (${item.timestamp})"
+                            } else {
+                                "${item.title}: ${item.description}"
+                            }
+                        )
                     }
                 }
             )
             1 -> GuardianLokasiScreen(
+                viewModel = viewModel,
                 onOpenLocationHistory = onOpenLocationHistory,
                 snackbarHostState = snackbarHostState
             )
             2 -> GuardianProfileScreen(
+                viewModel = viewModel,
+                snackbarHostState = snackbarHostState,
                 onLogout = onLogout
             )
         }
@@ -147,7 +206,9 @@ fun GuardianHomeScreen(
 
 @Composable
 private fun GuardianHomeContent(
+    isDemo: Boolean,
     uiState: GuardianHomeUiState,
+    syncUiState: SyncUiState,
     onOpenNotifications: () -> Unit,
     onNavigateBackToRole: () -> Unit,
     onConfirmSafe: () -> Unit,
@@ -158,6 +219,9 @@ private fun GuardianHomeContent(
 ) {
     val colors = KetukTheme.colors
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val greetingName = if (isDemo) "Markolintang" else uiState.guardianName
+    val elderLabel = if (isDemo) "Oma Diyas" else uiState.elderName
+    val elderAddress = if (isDemo) DummyData.defaultElder.address else uiState.elderAddress
 
     Column(
         modifier = Modifier
@@ -169,57 +233,76 @@ private fun GuardianHomeContent(
     ) {
         Spacer(modifier = Modifier.height(16.dp))
 
-        // 1. Header: Tombol Panah Demo + Sapaan + Lonceng Notifikasi dengan Titik Merah
+        // 1. Header: Sapaan + SyncStatusBadge (full) + Lonceng Notifikasi dengan Titik Merah
         FadeSlideIn(delayMillis = 0) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 6.dp)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Halo, Markolintang",
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Penjaga terdekat - Oma Diyas",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 6.dp)
+                    ) {
+                        Text(
+                            text = "Halo, $greetingName",
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Penjaga terdekat - $elderLabel",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    // Ikon Lonceng Notifikasi dengan Badge Titik Merah
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onOpenNotifications),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.nav_notifikasi),
+                            contentDescription = "Notifikasi",
+                            modifier = Modifier.size(22.dp)
+                        )
+                        if (uiState.unreadNotificationsCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = (-4).dp, y = 4.dp)
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(ErrorMerah)
+                            )
+                        }
+                    }
                 }
 
-                // Ikon Lonceng Notifikasi dengan Badge Titik Merah
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onOpenNotifications),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.nav_notifikasi),
-                        contentDescription = "Notifikasi",
-                        modifier = Modifier.size(22.dp)
-                    )
-                    if (uiState.unreadNotificationsCount > 0) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .offset(x = (-4).dp, y = 4.dp)
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(ErrorMerah)
-                        )
+                if (!isDemo) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SyncStatusBadge(state = syncUiState)
+                        if (uiState.isSubmitting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = Terakota
+                            )
+                        }
                     }
                 }
             }
@@ -227,9 +310,10 @@ private fun GuardianHomeContent(
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        // 2. Banner Komposit Interaktif: "Tolong ketuk pintu Oma Diyas" + 2 Tombol
+        // 2. Banner Komposit Interaktif: "Tolong ketuk pintu <elder>" + 2 Tombol
         FadeSlideIn(delayMillis = 80) {
             GuardianAlertBannerCard(
+                elderName = elderLabel,
                 status = uiState.checkStatus,
                 onConfirmSafe = onConfirmSafe,
                 onHelpRequested = onHelpRequested
@@ -238,7 +322,7 @@ private fun GuardianHomeContent(
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        // 3. Kartu Mini Peta: "Rumah Oma Diyas - Jl. Syeckh Nawawi Albantani 13"
+        // 3. Kartu Mini Peta: "Rumah <elder>"
         FadeSlideIn(delayMillis = 160) {
             Card(
                 modifier = Modifier
@@ -256,12 +340,23 @@ private fun GuardianHomeContent(
                             .height(130.dp)
                             .clip(RoundedCornerShape(14.dp))
                     ) {
-                        Image(
-                            painter = painterResource(R.drawable.peta_lokasi),
-                            contentDescription = "Peta Rumah Oma Diyas",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
+                        if (isDemo) {
+                            Image(
+                                painter = painterResource(R.drawable.peta_lokasi),
+                                contentDescription = "Peta Rumah $elderLabel",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        } else {
+                            KetukOsmMap(
+                                latitude = uiState.latestLatitude,
+                                longitude = uiState.latestLongitude,
+                                markerTitle = elderLabel,
+                                markerSnippet = elderAddress,
+                                initialZoom = 15.5,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -294,14 +389,14 @@ private fun GuardianHomeContent(
 
                             Column {
                                 Text(
-                                    text = "Rumah Oma Diyas",
+                                    text = "Rumah $elderLabel",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = colors.textPrimary
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = DummyData.defaultElder.address,
+                                    text = elderAddress,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.textSecondary
                                 )
@@ -381,21 +476,60 @@ private fun GuardianHomeContent(
                     border = BorderStroke(1.dp, colors.cardBorder),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp)
-                    ) {
-                        uiState.historyItems.forEachIndexed { index, item ->
-                            GuardianHistoryRow(
-                                item = item,
-                                onClick = { onHistoryItemClick(item) }
-                            )
-                            if (index < uiState.historyItems.size - 1) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    color = colors.divider
+                    when {
+                        !isDemo && uiState.isLoading -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(24.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Terakota
                                 )
+                            }
+                        }
+                        uiState.historyItems.isEmpty() -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "Belum ada riwayat pengecekan",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textPrimary
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Konfirmasi kondisi di atas akan tercatat otomatis di sini.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textSecondary
+                                )
+                            }
+                        }
+                        else -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp)
+                            ) {
+                                uiState.historyItems.forEachIndexed { index, item ->
+                                    GuardianHistoryRow(
+                                        item = item,
+                                        onClick = { onHistoryItemClick(item) }
+                                    )
+                                    if (index < uiState.historyItems.size - 1) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 16.dp),
+                                            color = colors.divider
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -406,11 +540,12 @@ private fun GuardianHomeContent(
 }
 
 /**
- * Banner komposit interaktif permintaan ketuk pintu Oma Diyas.
+ * Banner komposit interaktif permintaan ketuk pintu Oma/Opa.
  * Menempelkan dua tombol "Oma aman" dan "Butuh bantuan" di bagian bawah.
  */
 @Composable
 private fun GuardianAlertBannerCard(
+    elderName: String,
     status: GuardianCheckStatus,
     onConfirmSafe: () -> Unit,
     onHelpRequested: () -> Unit
@@ -467,8 +602,8 @@ private fun GuardianAlertBannerCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = when (status) {
-                            GuardianCheckStatus.IDLE -> "Tolong ketuk pintu Oma Diyas"
-                            GuardianCheckStatus.SAFE_CONFIRMED -> "Pengecekan selesai: Oma Aman"
+                            GuardianCheckStatus.IDLE -> "Tolong ketuk pintu $elderName"
+                            GuardianCheckStatus.SAFE_CONFIRMED -> "Pengecekan selesai: $elderName Aman"
                             GuardianCheckStatus.HELP_REQUESTED -> "Bantuan darurat dilaporkan"
                         },
                         style = MaterialTheme.typography.titleMedium,
@@ -480,7 +615,7 @@ private fun GuardianAlertBannerCard(
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = when (status) {
-                            GuardianCheckStatus.IDLE -> "Oma belum merespons. Bisa bantu cek ke rumahnya?"
+                            GuardianCheckStatus.IDLE -> "$elderName belum merespons. Bisa bantu cek ke rumahnya?"
                             GuardianCheckStatus.SAFE_CONFIRMED -> "Terima kasih sudah mengecek langsung! Kabar baik telah dikirim ke keluarga."
                             GuardianCheckStatus.HELP_REQUESTED -> "Peringatan darurat telah diteruskan ke keluarga dan pihak terkait."
                         },
@@ -689,7 +824,7 @@ private fun GuardianHistoryRow(
                 modifier = Modifier
                     .size(9.dp)
                     .clip(CircleShape)
-                    .background(colors.accentGreen)
+                    .background(if (item.level == EscalationLevel.L3) Terakota else colors.accentGreen)
             )
 
             Spacer(modifier = Modifier.width(12.dp))

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -67,6 +68,7 @@ import com.chat.ketukprojectmap.ui.components.FadeSlideIn
 import com.chat.ketukprojectmap.ui.components.KetukButton
 import com.chat.ketukprojectmap.ui.components.KetukDarkModeCard
 import com.chat.ketukprojectmap.ui.components.KetukLogoutButton
+import com.chat.ketukprojectmap.ui.components.SyncStatusBadge
 import com.chat.ketukprojectmap.ui.screens.profile.ProfileViewModel
 import com.chat.ketukprojectmap.ui.theme.*
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
@@ -1031,12 +1033,104 @@ fun LoadingPairingOmaContent(
 @Composable
 fun OmaPermissionsScreen(
     onNavigateBack: () -> Unit,
-    onAgree: () -> Unit
+    onAgree: () -> Unit,
+    omaViewModel: OmaViewModel = viewModel()
 ) {
+    val isDemo = com.chat.ketukprojectmap.BuildConfig.DEMO_MODE
     val colors = KetukTheme.colors
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var isPrivacyChecked by rememberSaveable { mutableStateOf(true) }
+    var hasRequestedPermissions by rememberSaveable { mutableStateOf(false) }
+
+    val requiredPermissions = remember {
+        buildList {
+            add(Manifest.permission.CAMERA)
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(Manifest.permission.ACTIVITY_RECOGNITION)
+            }
+        }.toTypedArray()
+    }
+
+    fun checkGranted(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+    var cameraGranted by remember { mutableStateOf(isDemo || checkGranted(Manifest.permission.CAMERA)) }
+    var notifGranted by remember {
+        mutableStateOf(
+            isDemo || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                checkGranted(Manifest.permission.POST_NOTIFICATIONS)
+        )
+    }
+    var activityGranted by remember {
+        mutableStateOf(
+            isDemo || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                checkGranted(Manifest.permission.ACTIVITY_RECOGNITION)
+        )
+    }
+    var locationGranted by remember {
+        mutableStateOf(
+            isDemo || checkGranted(Manifest.permission.ACCESS_FINE_LOCATION) ||
+                checkGranted(Manifest.permission.ACCESS_COARSE_LOCATION)
+        )
+    }
+
+    fun refreshPermissionStates() {
+        if (isDemo) return
+        cameraGranted = checkGranted(Manifest.permission.CAMERA)
+        notifGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            checkGranted(Manifest.permission.POST_NOTIFICATIONS)
+        activityGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            checkGranted(Manifest.permission.ACTIVITY_RECOGNITION)
+        locationGranted = checkGranted(Manifest.permission.ACCESS_FINE_LOCATION) ||
+            checkGranted(Manifest.permission.ACCESS_COARSE_LOCATION)
+    }
+
+    val allPermissionsGranted = cameraGranted && notifGranted && activityGranted && locationGranted
+
+    val permissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        hasRequestedPermissions = true
+        refreshPermissionStates()
+        val nowAllGranted = checkGranted(Manifest.permission.CAMERA) &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || checkGranted(Manifest.permission.POST_NOTIFICATIONS)) &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || checkGranted(Manifest.permission.ACTIVITY_RECOGNITION)) &&
+            (checkGranted(Manifest.permission.ACCESS_FINE_LOCATION) || checkGranted(Manifest.permission.ACCESS_COARSE_LOCATION))
+
+        if (nowAllGranted) {
+            omaViewModel.startHeartbeat()
+            onAgree()
+        } else {
+            scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar("Sebagian izin belum aktif. Anda bisa mengaktifkannya di Pengaturan atau tetap lanjutkan.")
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, isDemo) {
+        if (isDemo) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    refreshPermissionStates()
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
+        }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -1149,13 +1243,72 @@ fun OmaPermissionsScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        PermissionBulletItem("1. Kamera (untuk scan QR)", colors)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        PermissionBulletItem("2. Notifikasi (untuk peringatan)", colors)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        PermissionBulletItem("3. Sensor Gerak (untuk deteksi aktivitas)", colors)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        PermissionBulletItem("4. Lokasi (saat darurat)", colors)
+                        PermissionBulletItem(
+                            text = "1. Kamera (untuk scan QR)",
+                            colors = colors,
+                            isGranted = if (isDemo) null else cameraGranted
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        PermissionBulletItem(
+                            text = "2. Notifikasi (untuk peringatan)",
+                            colors = colors,
+                            isGranted = if (isDemo) null else notifGranted
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        PermissionBulletItem(
+                            text = "3. Sensor Gerak (untuk deteksi aktivitas)",
+                            colors = colors,
+                            isGranted = if (isDemo) null else activityGranted
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        PermissionBulletItem(
+                            text = "4. Lokasi (saat darurat)",
+                            colors = colors,
+                            isGranted = if (isDemo) null else locationGranted
+                        )
+
+                        if (!isDemo && !allPermissionsGranted) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { permissionsLauncher.launch(requiredPermissions) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, Terakota),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = "Minta Izin",
+                                        color = Terakota,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                                if (hasRequestedPermissions) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val intent = Intent(
+                                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                Uri.fromParts("package", context.packageName, null)
+                                            )
+                                            context.startActivity(intent)
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, colors.cardBorder),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = "Buka Pengaturan",
+                                            color = colors.textPrimary,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1197,14 +1350,25 @@ fun OmaPermissionsScreen(
             // Tombol "Saya Setuju"
             FadeSlideIn(delayMillis = 320) {
                 KetukButton(
-                    text = "Saya Setuju",
+                    text = if (!isDemo && hasRequestedPermissions && !allPermissionsGranted) {
+                        "Lanjutkan Tanpa Semua Izin"
+                    } else {
+                        "Saya Setuju"
+                    },
                     enabled = isPrivacyChecked,
                     onClick = {
-                        scope.launch {
-                            snackbarHostState.currentSnackbarData?.dismiss()
-                            snackbarHostState.showSnackbar("Simulasi Mockup: 4 izin sistem disetujui")
+                        if (isDemo) {
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar("Simulasi Mockup: 4 izin sistem disetujui")
+                            }
+                            onAgree()
+                        } else if (!allPermissionsGranted && !hasRequestedPermissions) {
+                            permissionsLauncher.launch(requiredPermissions)
+                        } else {
+                            omaViewModel.startHeartbeat()
+                            onAgree()
                         }
-                        onAgree()
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1261,12 +1425,39 @@ private fun MonitoringItemRow(
 }
 
 @Composable
-private fun PermissionBulletItem(text: String, colors: KetukExtendedColors) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = colors.textPrimary.copy(alpha = 0.90f)
-    )
+private fun PermissionBulletItem(
+    text: String,
+    colors: KetukExtendedColors,
+    isGranted: Boolean? = null
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textPrimary.copy(alpha = 0.90f),
+            modifier = Modifier.weight(1f)
+        )
+        if (isGranted != null) {
+            Spacer(modifier = Modifier.width(8.dp))
+            val badgeColor = if (isGranted) colors.accentGreen else Terakota
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = badgeColor.copy(alpha = 0.14f)
+            ) {
+                Text(
+                    text = if (isGranted) "Diizinkan" else "Belum",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = badgeColor,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        }
+    }
 }
 
 // ======================================================================
@@ -1277,24 +1468,67 @@ private fun PermissionBulletItem(text: String, colors: KetukExtendedColors) {
 fun OmaPassiveScreen(
     onNavigateBackToRole: () -> Unit = {},
     onLogout: () -> Unit,
-    profileViewModel: ProfileViewModel = viewModel()
+    profileViewModel: ProfileViewModel = viewModel(),
+    omaViewModel: OmaViewModel = viewModel()
 ) {
+    val isDemo = com.chat.ketukprojectmap.BuildConfig.DEMO_MODE
     val colors = KetukTheme.colors
+    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val isLoggingOut by profileViewModel.isLoggingOut.collectAsState()
+    val passiveState by omaViewModel.passiveState.collectAsState()
+    val syncUiState by omaViewModel.syncUiState.collectAsState()
 
     var showLogoutDialog by rememberSaveable { mutableStateOf(false) }
 
-    // Kata pertama nickname ("Oma"/"Opa") dipakai untuk judul sapaan
-    val elder = DummyData.defaultElder
-    val sapaanOma = elder.nickname.substringBefore(' ')
+    // Jadwalkan heartbeat berkala & segarkan pembacaan baterai nyata di flavor full
+    LaunchedEffect(isDemo) {
+        if (!isDemo) {
+            omaViewModel.refreshBattery()
+            omaViewModel.startHeartbeat()
+        }
+    }
 
-    // Helper: tampilkan snackbar simulasi
-    fun showMock(message: String) {
+    DisposableEffect(lifecycleOwner, isDemo) {
+        if (isDemo) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    omaViewModel.refreshBattery()
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
+        }
+    }
+
+    // Kata pertama nickname ("Oma"/"Opa") dipakai untuk judul sapaan
+    val elderDisplayName = if (isDemo) DummyData.defaultElder.nickname else passiveState.elderDisplayName
+    val sapaanOma = if (isDemo) DummyData.defaultElder.nickname.substringBefore(' ') else passiveState.sapaanPrefix
+    val statusBadgeLabel = if (isDemo) "KETUK Aktif" else passiveState.lastStatusLabel
+    val statusBadgeColor = if (!isDemo && passiveState.lastStatusCode.uppercase() == "L3") {
+        Terakota
+    } else {
+        colors.accentGreen
+    }
+
+    // Helper: tampilkan snackbar umpan balik
+    fun showFeedback(message: String) {
         scope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    LaunchedEffect(passiveState.errorMessage) {
+        val err = passiveState.errorMessage
+        if (!isDemo && !err.isNullOrBlank()) {
+            showFeedback(err)
+            omaViewModel.clearPassiveError()
         }
     }
 
@@ -1309,7 +1543,7 @@ fun OmaPassiveScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 16.dp)
         ) {
-            // 1. Baris header: ikon rumah + "Halo, <nama>" + chip "KETUK Aktif"
+            // 1. Baris header: ikon rumah + "Halo, <nama>" + chip status perlindungan
             FadeSlideIn(delayMillis = 0) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1339,7 +1573,7 @@ fun OmaPassiveScreen(
                             color = colors.textSecondary
                         )
                         Text(
-                            text = elder.nickname,
+                            text = elderDisplayName,
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             color = colors.textPrimary
@@ -1351,8 +1585,8 @@ fun OmaPassiveScreen(
                     // Chip status perlindungan aktif
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = colors.accentGreen.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, colors.accentGreen.copy(alpha = 0.35f))
+                        color = statusBadgeColor.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, statusBadgeColor.copy(alpha = 0.35f))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1362,14 +1596,63 @@ fun OmaPassiveScreen(
                                 modifier = Modifier
                                     .size(8.dp)
                                     .clip(CircleShape)
-                                    .background(colors.accentGreen)
+                                    .background(statusBadgeColor)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "KETUK Aktif",
+                                text = statusBadgeLabel,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = colors.accentGreen
+                                color = statusBadgeColor
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Indikator Sinkronisasi & Baterai Nyata (khusus mode full)
+            if (!isDemo) {
+                Spacer(modifier = Modifier.height(10.dp))
+                FadeSlideIn(delayMillis = 40) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SyncStatusBadge(state = syncUiState)
+
+                        val batteryPct = passiveState.batteryPercent
+                        val batteryColor = if (batteryPct <= 20) Terakota else colors.accentGreen
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = colors.cardSurface,
+                            border = BorderStroke(1.dp, colors.cardBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.BatteryStd,
+                                    contentDescription = "Baterai perangkat",
+                                    tint = batteryColor,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Baterai $batteryPct%",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.textPrimary
+                                )
+                            }
+                        }
+
+                        if (passiveState.isSubmitting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = Terakota
                             )
                         }
                     }
@@ -1437,7 +1720,11 @@ fun OmaPassiveScreen(
                     containerColor = colors.accentGreen,
                     iconTint = colors.accentGreen,
                     onClick = {
-                        showMock("Simulasi Mockup: Kabar \"Saya baik-baik saja\" dikirim ke ${DummyData.defaultWaliName} (Wali)")
+                        if (isDemo) {
+                            showFeedback("Simulasi Mockup: Kabar \"Saya baik-baik saja\" dikirim ke ${DummyData.defaultWaliName} (Wali)")
+                        } else {
+                            omaViewModel.reportSafe { showFeedback(it) }
+                        }
                     }
                 )
             }
@@ -1452,7 +1739,11 @@ fun OmaPassiveScreen(
                     containerColor = Terakota,
                     iconTint = Terakota,
                     onClick = {
-                        showMock("Simulasi Mockup: Permintaan bantuan dikirim ke Wali & Penjaga!")
+                        if (isDemo) {
+                            showFeedback("Simulasi Mockup: Permintaan bantuan dikirim ke Wali & Penjaga!")
+                        } else {
+                            omaViewModel.reportNeedHelp { showFeedback(it) }
+                        }
                     }
                 )
             }
@@ -1527,7 +1818,13 @@ fun OmaPassiveScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight(),
-                                onClick = { showMock("Simulasi Mockup: Pesan \"Saya baik-baik saja\" dikirim ke Wali") }
+                                onClick = {
+                                    if (isDemo) {
+                                        showFeedback("Simulasi Mockup: Pesan \"Saya baik-baik saja\" dikirim ke Wali")
+                                    } else {
+                                        omaViewModel.sendQuickMessage("Saya baik-baik saja") { showFeedback(it) }
+                                    }
+                                }
                             )
                             OmaQuickMessageChip(
                                 icon = Icons.Rounded.Favorite,
@@ -1536,7 +1833,13 @@ fun OmaPassiveScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight(),
-                                onClick = { showMock("Simulasi Mockup: Pesan \"Terima kasih selalu ada\" dikirim ke Wali") }
+                                onClick = {
+                                    if (isDemo) {
+                                        showFeedback("Simulasi Mockup: Pesan \"Terima kasih selalu ada\" dikirim ke Wali")
+                                    } else {
+                                        omaViewModel.sendQuickMessage("Terima kasih selalu ada") { showFeedback(it) }
+                                    }
+                                }
                             )
                             OmaQuickMessageChip(
                                 icon = Icons.Rounded.Home,
@@ -1545,7 +1848,13 @@ fun OmaPassiveScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight(),
-                                onClick = { showMock("Simulasi Mockup: Pesan \"Saya di rumah ya\" dikirim ke Wali") }
+                                onClick = {
+                                    if (isDemo) {
+                                        showFeedback("Simulasi Mockup: Pesan \"Saya di rumah ya\" dikirim ke Wali")
+                                    } else {
+                                        omaViewModel.sendQuickMessage("Saya di rumah ya") { showFeedback(it) }
+                                    }
+                                }
                             )
                         }
                     }

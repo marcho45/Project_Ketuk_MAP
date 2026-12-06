@@ -8,36 +8,47 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.chat.ketukprojectmap.data.dummy.DummyData
-import com.chat.ketukprojectmap.data.dummy.LocationHistoryItem
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.chat.ketukprojectmap.data.nativehelper.NativeIntentHelper
 import com.chat.ketukprojectmap.ui.components.FadeSlideIn
+import com.chat.ketukprojectmap.ui.components.SyncStatusBadge
 import com.chat.ketukprojectmap.ui.theme.KetukTheme
 import com.chat.ketukprojectmap.ui.theme.Terakota
 import kotlinx.coroutines.launch
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 
 // TODO(tim): Layar Riwayat Lokasi 7 hari tidak memiliki frame khusus di Figma 05;
 // dibuat untuk memenuhi rubrik List Screen dan melengkapi fitur kartu "Riwayat Lokasi"
 @Composable
 fun GuardianLocationHistoryScreen(
-    onNavigateBack: () -> Unit = {}
+    onNavigateBack: () -> Unit = {},
+    viewModel: GuardianViewModel = viewModel()
 ) {
+    val isDemo = com.chat.ketukprojectmap.BuildConfig.DEMO_MODE
     val colors = KetukTheme.colors
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val historyList = DummyData.locationHistory7Days
+    val uiState by viewModel.uiState.collectAsState()
+    val syncUiState by viewModel.syncUiState.collectAsState()
+    val historyList = uiState.locationHistory7Days
+    val elderName = if (isDemo) "Oma Diyas" else uiState.elderName
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -64,7 +75,7 @@ fun GuardianLocationHistoryScreen(
                         )
                     }
                     Spacer(modifier = Modifier.width(4.dp))
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Riwayat Lokasi",
                             style = MaterialTheme.typography.titleLarge,
@@ -72,34 +83,107 @@ fun GuardianLocationHistoryScreen(
                             color = colors.textPrimary
                         )
                         Text(
-                            text = "Pergerakan Oma Diyas dalam 7 hari terakhir",
+                            text = "Pergerakan $elderName dalam 7 hari terakhir",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary
                         )
+                    }
+                    if (!isDemo) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        SyncStatusBadge(state = syncUiState)
                     }
                 }
             }
 
             HorizontalDivider(color = colors.divider)
 
-            // Daftar 7 Hari Pergerakan
-            // Item tidak dibungkus FadeSlideIn: item LazyColumn dibuat ulang saat
-            // scroll, sehingga animasi alpha 0 -> 1 membuat kartu tampil kosong.
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                items(historyList, key = { it.id }) { item ->
-                    LocationHistoryCard(
-                        item = item,
-                        onClick = {
-                            scope.launch {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                snackbarHostState.showSnackbar("Simulasi Mockup: Membuka koordinat ${item.placeName}")
+            // Daftar 7 Hari Pergerakan (Loading / Empty / Content)
+            when {
+                !isDemo && uiState.isLoading -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = Terakota)
+                    }
+                }
+                historyList.isEmpty() -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
+                            border = BorderStroke(1.dp, colors.cardBorder),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LocationOn,
+                                    contentDescription = null,
+                                    tint = Terakota,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = "Belum ada riwayat lokasi 7 hari terakhir",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.textPrimary,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Gunakan tombol \"Catat Lokasi Kunjungan\" di tab Lokasi atau tunggu pembaruan GPS dari HP $elderName.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textSecondary,
+                                    textAlign = TextAlign.Center
+                                )
                             }
                         }
-                    )
+                    }
+                }
+                else -> {
+                    // Item tidak dibungkus FadeSlideIn: item LazyColumn dibuat ulang saat
+                    // scroll, sehingga animasi alpha 0 -> 1 membuat kartu tampil kosong.
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        items(historyList, key = { it.id }) { item ->
+                            LocationHistoryCard(
+                                item = item,
+                                onClick = {
+                                    if (isDemo) {
+                                        scope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar("Simulasi Mockup: Membuka koordinat ${item.placeName}")
+                                        }
+                                    } else {
+                                        val opened = NativeIntentHelper.openMapsRoute(
+                                            context = context,
+                                            latitude = item.latitude,
+                                            longitude = item.longitude,
+                                            label = item.placeName
+                                        )
+                                        if (!opened) {
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar("Aplikasi peta tidak tersedia di perangkat ini.")
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -108,7 +192,7 @@ fun GuardianLocationHistoryScreen(
 
 @Composable
 private fun LocationHistoryCard(
-    item: LocationHistoryItem,
+    item: GuardianLocationRecordUi,
     onClick: () -> Unit
 ) {
     val colors = KetukTheme.colors
