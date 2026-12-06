@@ -1,3 +1,25 @@
+### [2026-12-07 02:45] Tahap 3 UAS: Sesi Offline Auth & Integrasi End-to-End Alur Wali (Full CRUD Offline-First + SyncStatusBadge)
+- Alasan/permintaan: Menyambungkan persistensi sesi offline (DataStore + Room) ke seluruh alur Auth & Splash serta menghubungkan seluruh alur Setup Wali dan Core Wali (Beranda, Riwayat, Detail Alert, Notifikasi, Profil) ke `KetukRepository` (Room Single Source of Truth + Auto-Sync Supabase) khusus flavor `full` (`!BuildConfig.DEMO_MODE`), sambil menjaga flavor `demo` tetap utuh 100%.
+- File diubah:
+  * `app/src/main/java/com/chat/ketukprojectmap/data/repository/KetukRepository.kt`: Menambahkan `getCachedUserPreferences()` dan `syncAuthenticatedUser(...)` untuk menyelaraskan sesi auth Supabase ke DataStore + Room dan memicu sync awal.
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/splash/SplashScreen.kt` & `navigation/KetukNavHost.kt`: Dukungan startup 100% offline berbasis sesi tersimpan di `UserPreferencesDataStore` (`userId` & `userRole`) serta callback `onOpenSetupElder` pada `HomeScreen`.
+  * `LoginViewModel.kt`, `RegisterViewModel.kt`, `RegisterScreen.kt`, `VerificationViewModel.kt`, `RoleSelectViewModel.kt`: Konversi aman ke `AndroidViewModel` + sinkronisasi profil & data awal ke DataStore/Room setelah login, register, Google Sign-In, verifikasi OTP, dan pilih peran.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/ui/components/TimeFormatUtils.kt` — Formatter timestamp lokal Bahasa Indonesia aman `minSdk 26`.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/ui/screens/walisetup/WaliSetupViewModel.kt` + update `WaliSetupScreens.kt`: `DetailOmaOpaScreen` (Create/Update Elder + Ketua Circle otomatis), `CircleKeluargaScreen` (Full CRUD anggota via dialog + Empty/Loading), dan `PilihPenjagaScreen` (Full CRUD penjaga + pilih penjaga aktif + Empty/Loading).
+  * `HomeViewModel.kt` & `HomeScreen.kt`: Integrasi `SyncStatusBadge` di header, sapaan nama user asli, badge notifikasi reaktif dari Room, aksi cepat nyata (`Cek Harian`, `Sapa Oma`, `Cek Penjaga`) yang menulis `ActivityLogEntity` & `NotificationEntity` ke Room, serta Empty State dengan shortcut ke Setup Oma/Opa.
+  * `RiwayatViewModel.kt` & `RiwayatScreen.kt`: Observasi Room `observeActivities`, filter (`Semua`, `Normal`, `Peringatan`, `Darurat`), dialog tambah catatan manual (`+ Catat`), hapus log dengan konfirmasi, serta Loading/Empty/Error state.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/ui/screens/detail/DetailAlertViewModel.kt` + update `DetailAlertScreen.kt`: Membaca `ActivityLogEntity` & `ElderEntity`/`GuardianEntity` dari Room, update status nyata (`CONFIRMED_SAFE` / `NEEDS_HELP` L3 + update `ElderEntity.lastStatus`), dan penggantian ikon deprecated ke `Icons.AutoMirrored.Rounded.DirectionsWalk`.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/ui/screens/notifikasi/NotifikasiViewModel.kt` + update `NotifikasiScreen.kt`: Observasi Room `observeNotifications`, tandai dibaca (satu / semua), hapus notifikasi (`softDelete`), serta Loading/Empty state.
+  * `ProfileViewModel.kt` & `ProfileScreen.kt`: Menampilkan data profil & lansia asli dari Room/DataStore, dialog **Edit Profil** (nama & no HP -> Room -> auto-sync), kartu `SyncStatusBadge` + waktu sinkron terakhir, dan pembersihan total cache Room + DataStore via `clearLocalDataOnLogout()` saat keluar.
+  * `docs/CHANGELOG_HISTORY.md` & `docs/PROJECT_SUMMARY.md`: Pembaruan riwayat dan status progres Tahap 3 UAS.
+- Dampak ke layar/fitur/rubrik:
+  * Seluruh alur Auth/Session, Setup Wali, dan Core Wali pada flavor `full` kini berjalan 100% Offline-First (Room Single Source of Truth + Auto-Sync Supabase) dengan Full CRUD dan Loading/Empty/Error states.
+  * Flavor `demo` (UTS) tidak berubah perilaku maupun tampilannya.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin`: BUILD SUCCESSFUL in 1m 1s (0 errors, 0 warnings)
+
+---
+
 ### [2026-12-07 02:29] Tahap 2 UAS: Mesin Offline-First Auto-Sync, Remote Data Source, Repository Layer, App Container, & SyncStatusIndicator
 - Alasan/permintaan: Membangun mesin sinkronisasi otomatis offline-first (Room Single Source of Truth + WorkManager + ConnectivityManager + Last-Write-Wins), remote data source Supabase 8 tabel, repository Full CRUD, DI container aplikasi, dan komponen reusable `SyncStatusBadge` di branch `uas-dev` tanpa mengubah layar UI existing maupun merusak flavor `demo`.
 - File diubah:

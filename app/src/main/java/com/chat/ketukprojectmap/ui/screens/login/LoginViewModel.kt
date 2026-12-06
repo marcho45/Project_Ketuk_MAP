@@ -2,8 +2,10 @@ package com.chat.ketukprojectmap.ui.screens.login
 
 
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.chat.ketukprojectmap.KetukApplication
 import com.chat.ketukprojectmap.data.repository.AuthRepository
 import io.github.jan.supabase.compose.auth.composable.NativeSignInResult
 import kotlinx.coroutines.CancellationException
@@ -21,8 +23,11 @@ data class LoginState(
 )
 
 class LoginViewModel(
+    application: Application
+) : AndroidViewModel(application) {
+
     private val repository: AuthRepository = AuthRepository()
-) : ViewModel() {
+    private val ketukRepository = (application as? KetukApplication)?.appContainer?.repository
 
     private val _state = MutableStateFlow(LoginState())
     val state: StateFlow<LoginState> = _state.asStateFlow()
@@ -65,6 +70,9 @@ class LoginViewModel(
             _state.update { LoginState(isLoading = true) }
             try {
                 repository.login(trimmedEmail, password)
+                if (!com.chat.ketukprojectmap.BuildConfig.DEMO_MODE) {
+                    ketukRepository?.syncAuthenticatedUser()
+                }
                 _state.update { LoginState() }
                 onSuccess()
             } catch (e: CancellationException) {
@@ -99,7 +107,16 @@ class LoginViewModel(
 
     fun onGoogleResult(result: NativeSignInResult, onSuccess: () -> Unit) {
         when (result) {
-            is NativeSignInResult.Success -> onSuccess()
+            is NativeSignInResult.Success -> {
+                viewModelScope.launch {
+                    _state.update { LoginState(isLoading = true) }
+                    if (!com.chat.ketukprojectmap.BuildConfig.DEMO_MODE) {
+                        runCatching { ketukRepository?.syncAuthenticatedUser() }
+                    }
+                    _state.update { LoginState() }
+                    onSuccess()
+                }
+            }
             is NativeSignInResult.ClosedByUser -> Unit
             is NativeSignInResult.NetworkError ->
                 _state.update { it.copy(error = "Tidak ada koneksi internet") }

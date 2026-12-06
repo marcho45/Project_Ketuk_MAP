@@ -13,16 +13,22 @@ import com.chat.ketukprojectmap.data.local.entity.LocationLogEntity
 import com.chat.ketukprojectmap.data.local.entity.NotificationEntity
 import com.chat.ketukprojectmap.data.local.entity.UserProfileEntity
 import com.chat.ketukprojectmap.data.remote.KetukRemoteDataSource
+import com.chat.ketukprojectmap.data.remote.SupabaseProvider
 import com.chat.ketukprojectmap.data.remote.dto.PairingCodeDto
 import com.chat.ketukprojectmap.data.remote.dto.TimestampMapper
+import com.chat.ketukprojectmap.data.remote.dto.toEntity
 import com.chat.ketukprojectmap.data.sync.KetukSyncManager
 import com.chat.ketukprojectmap.data.sync.SyncResult
 import com.chat.ketukprojectmap.data.sync.SyncScheduler
 import com.chat.ketukprojectmap.data.sync.SyncUiState
+import io.github.jan.supabase.auth.auth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -488,6 +494,93 @@ class KetukRepository(
     // =========================================================================
     // SYNC & SESSION HELPERS
     // =========================================================================
+
+    /** Membaca sesi tersimpan di DataStore untuk mendukung startup offline. */
+    suspend fun getCachedUserPreferences(): UserPreferences =
+        userPreferences.userPreferencesFlow.first()
+
+    /**
+     * Menyelaraskan sesi user Supabase aktif ke DataStore & Room lalu memicu sync awal.
+     * Tidak melakukan apa pun saat `BuildConfig.DEMO_MODE == true`.
+     */
+    suspend fun syncAuthenticatedUser(
+        roleOverride: String? = null,
+        fullNameOverride: String? = null,
+        phoneOverride: String? = null
+    ) = withContext(Dispatchers.IO) {
+        if (com.chat.ketukprojectmap.BuildConfig.DEMO_MODE) return@withContext
+
+        val auth = SupabaseProvider.client.auth
+        runCatching { auth.awaitInitialization() }
+        val authUser = auth.currentUserOrNull()
+        val cached = userPreferences.userPreferencesFlow.first()
+
+        val userId = authUser?.id ?: cached.userId ?: return@withContext
+        val metaFullName = authUser?.userMetadata?.get("full_name")?.jsonPrimitive?.contentOrNull
+            ?: authUser?.userMetadata?.get("name")?.jsonPrimitive?.contentOrNull
+        val metaPhone = authUser?.userMetadata?.get("phone")?.jsonPrimitive?.contentOrNull
+
+        val remoteProfile = runCatching { remote.fetchProfile(userId) }.getOrNull()
+        val localProfile = database.userProfileDao().getById(userId)
+
+        val resolvedEmail = authUser?.email ?: remoteProfile?.email ?: localProfile?.email ?: cached.userEmail
+        val resolvedName = fullNameOverride?.trim()?.ifBlank { null }
+            ?: remoteProfile?.fullName?.ifBlank { null }
+            ?: metaFullName?.ifBlank { null }
+            ?: localProfile?.fullName
+            ?: cached.userName
+        val resolvedPhone = phoneOverride?.trim()?.ifBlank { null }
+            ?: remoteProfile?.phone?.ifBlank { null }
+            ?: metaPhone?.ifBlank { null }
+            ?: localProfile?.phone
+            ?: cached.userPhoneOrNull()
+        val resolvedRole = roleOverride
+            ?: remoteProfile?.role
+            ?: localProfile?.role
+            ?: cached.userRole
+
+        val hasLocalOverride = roleOverride != null || fullNameOverride != null || phoneOverride != null
+        val now = System.currentTimeMillis()
+        val profileEntity = if (remoteProfile != null && !hasLocalOverride) {
+            remoteProfile.toEntity(SyncStatus.SYNCED).copy(
+                email = resolvedEmail ?: remoteProfile.email,
+                fullName = resolvedName ?: remoteProfile.fullName,
+                phone = resolvedPhone ?: remoteProfile.phone,
+                role = resolvedRole ?: remoteProfile.role
+            )
+        } else {
+            UserProfileEntity(
+                id = userId,
+                fullName = resolvedName,
+                phone = resolvedPhone,
+                email = resolvedEmail,
+                role = resolvedRole,
+                createdAt = localProfile?.createdAt ?: now,
+                updatedAt = now,
+                syncStatus = if (hasLocalOverride || remoteProfile == null) {
+                    SyncStatus.PENDING_UPDATE
+                } else {
+                    SyncStatus.SYNCED
+                },
+                isDeleted = false
+            )
+        }
+
+        database.userProfileDao().upsert(profileEntity)
+        userPreferences.saveUserSession(
+            userId = userId,
+            userEmail = resolvedEmail,
+            userName = resolvedName,
+            userRole = resolvedRole
+        )
+
+        if (hasLocalOverride) {
+            enqueueSync()
+        }
+        runCatching { syncManager.syncNow() }
+    }
+
+    private fun UserPreferences.userPhoneOrNull(): String? = null
 
     /** Memicu sinkronisasi langsung (dipakai saat startup / selesai login). */
     suspend fun triggerSyncNow(): SyncResult = syncManager.syncNow()

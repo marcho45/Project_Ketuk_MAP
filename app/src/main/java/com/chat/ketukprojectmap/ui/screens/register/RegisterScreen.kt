@@ -60,7 +60,7 @@ fun RegisterScreen(
         SupabaseProvider.client.composeAuth.rememberSignInWithGoogle(
             onResult = { result ->
                 when (result) {
-                    is NativeSignInResult.Success -> onRegisterSuccess()
+                    is NativeSignInResult.Success -> viewModel.onGoogleSuccess(onRegisterSuccess)
                     is NativeSignInResult.ClosedByUser -> Unit
                     is NativeSignInResult.NetworkError ->
                         viewModel.onGoogleError("Tidak ada koneksi internet")

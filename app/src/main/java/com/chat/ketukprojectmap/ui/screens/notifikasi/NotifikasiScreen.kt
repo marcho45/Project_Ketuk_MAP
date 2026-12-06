@@ -13,7 +13,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,36 +23,60 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chat.ketukprojectmap.data.dummy.DummyData
 import com.chat.ketukprojectmap.data.dummy.EscalationLevel
 import com.chat.ketukprojectmap.data.dummy.NotificationItem
 import com.chat.ketukprojectmap.ui.components.FadeSlideIn
 import com.chat.ketukprojectmap.ui.components.staggerDelay
 import com.chat.ketukprojectmap.ui.theme.*
+import kotlinx.coroutines.launch
 
 // TODO(tim): Layar Notifikasi tidak punya frame khusus di Figma 01-05; diisi dengan 5 item DummyData.initialNotifications
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotifikasiScreen(
     onNavigateBack: () -> Unit = {},
-    onOpenDetailAlert: (String) -> Unit = {}
+    onOpenDetailAlert: (String) -> Unit = {},
+    viewModel: NotifikasiViewModel = viewModel()
 ) {
+    val isDemo = com.chat.ketukprojectmap.BuildConfig.DEMO_MODE
+    val uiState by viewModel.uiState.collectAsState()
     val colors = KetukTheme.colors
-    var unreadIds by rememberSaveable {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    var demoUnreadIds by rememberSaveable {
         mutableStateOf(
             DummyData.initialNotifications.filter { it.isUnread }.map { it.id }
         )
     }
-    val notifications = remember(unreadIds) {
-        DummyData.initialNotifications.map { item ->
-            item.copy(isUnread = item.id in unreadIds)
+    var pendingDeleteItem by remember { mutableStateOf<NotificationItem?>(null) }
+
+    val notifications = if (isDemo) {
+        remember(demoUnreadIds) {
+            DummyData.initialNotifications.map { item ->
+                item.copy(isUnread = item.id in demoUnreadIds)
+            }
+        }
+    } else {
+        uiState.notifications
+    }
+
+    LaunchedEffect(uiState.errorMessage) {
+        val err = uiState.errorMessage
+        if (!isDemo && !err.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(err)
+            viewModel.clearError()
         }
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -74,7 +100,11 @@ fun NotifikasiScreen(
                     if (notifications.any { it.isUnread }) {
                         TextButton(
                             onClick = {
-                                unreadIds = emptyList()
+                                if (isDemo) {
+                                    demoUnreadIds = emptyList()
+                                } else {
+                                    viewModel.markAllRead()
+                                }
                             }
                         ) {
                             Text(
@@ -93,7 +123,7 @@ fun NotifikasiScreen(
         },
         containerColor = colors.screenBackground
     ) { paddingValues ->
-        if (notifications.isEmpty()) {
+        if (!isDemo && uiState.isLoading) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -101,11 +131,40 @@ fun NotifikasiScreen(
                     .padding(paddingValues),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "Belum ada notifikasi",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                )
+                CircularProgressIndicator(color = Terakota)
+            }
+        } else if (notifications.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.screenBackground)
+                    .padding(paddingValues)
+                    .padding(horizontal = 32.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.Rounded.NotificationsNone,
+                        contentDescription = null,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(44.dp)
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "Belum ada notifikasi",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Kabar terbaru dari Oma/Opa dan Penjaga akan muncul di sini.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         } else {
             LazyColumn(
@@ -121,43 +180,86 @@ fun NotifikasiScreen(
                     items = notifications,
                     key = { _, item -> item.id }
                 ) { index, item ->
+                    val onCardClick: () -> Unit = {
+                        if (isDemo) {
+                            if (item.id in demoUnreadIds) {
+                                demoUnreadIds = demoUnreadIds - item.id
+                            }
+                        } else if (item.isUnread) {
+                            viewModel.markRead(item.id)
+                        }
+                        item.relatedActivityId?.let { actId ->
+                            onOpenDetailAlert(actId)
+                        }
+                    }
+                    val deleteAction: (() -> Unit)? = if (!isDemo) {
+                        { pendingDeleteItem = item }
+                    } else null
+
                     if (index < 6) {
                         FadeSlideIn(delayMillis = staggerDelay(index, baseDelayMillis = 40)) {
                             NotificationCard(
                                 item = item,
-                                onClick = {
-                                    if (item.id in unreadIds) {
-                                        unreadIds = unreadIds - item.id
-                                    }
-                                    item.relatedActivityId?.let { actId ->
-                                        onOpenDetailAlert(actId)
-                                    }
-                                }
+                                onClick = onCardClick,
+                                onDelete = deleteAction
                             )
                         }
                     } else {
                         NotificationCard(
                             item = item,
-                            onClick = {
-                                if (item.id in unreadIds) {
-                                    unreadIds = unreadIds - item.id
-                                }
-                                item.relatedActivityId?.let { actId ->
-                                    onOpenDetailAlert(actId)
-                                }
-                            }
+                            onClick = onCardClick,
+                            onDelete = deleteAction
                         )
                     }
                 }
             }
         }
     }
+
+    if (!isDemo && pendingDeleteItem != null) {
+        val target = pendingDeleteItem!!
+        AlertDialog(
+            onDismissRequest = { pendingDeleteItem = null },
+            containerColor = colors.cardSurface,
+            title = {
+                Text(
+                    text = "Hapus Notifikasi?",
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "Notifikasi \"${target.title}\" akan dihapus.",
+                    color = colors.textSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteNotification(target.id) { msg ->
+                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                        }
+                        pendingDeleteItem = null
+                    }
+                ) {
+                    Text("Hapus", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteItem = null }) {
+                    Text("Batal", color = colors.textSecondary)
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun NotificationCard(
     item: NotificationItem,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onDelete: (() -> Unit)? = null
 ) {
     val colors = KetukTheme.colors
     val (badgeColor, icon) = when (item.level) {
@@ -245,12 +347,27 @@ private fun NotificationCard(
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
                     )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = "Lihat detail",
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (onDelete != null) {
+                            IconButton(
+                                onClick = onDelete,
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Hapus notifikasi",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "Lihat detail",
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }

@@ -1,6 +1,6 @@
 # Project Summary - Ketuk Project MAP
 
-**Terakhir diperbarui:** 2026-12-07 (Tahap 2 UAS — Mesin Offline-First Auto-Sync, Remote Data Source, Repository Layer, App Container, & SyncStatusIndicator)
+**Terakhir diperbarui:** 2026-12-07 (Tahap 3 UAS — Sesi Offline Auth & Integrasi End-to-End Alur Wali Offline-First + SyncStatusBadge)
 
 ---
 
@@ -141,5 +141,6 @@ com.chat.ketukprojectmap/
 - **Tahap Audit & Perbaikan (Selesai):** Pembersihan `ic_launcher` di `mipmap-anydpi`, pemetaan ID aktivitas Beranda Wali, form live validation, `rememberSaveable` state preservation, dan proteksi fully-qualified `BuildConfig`.
 - **Tahap 1 UAS (Selesai):** Housekeeping repo, migrasi 8 tabel Supabase + 23 index + RLS `TO authenticated`, Room Database (KSP) + DataStore + WorkManager dependency, serta Remote DTO & bidirectional mappers (`supabase/migrations/`).
 - **Tahap 2 UAS (Selesai):** `KetukRemoteDataSource` (8 tabel), mesin auto-sync (`NetworkMonitor`, `SyncScheduler`, `KetukSyncManager`, `KetukSyncWorker`), `KetukRepository` Full CRUD offline-first, `KetukAppContainer`/`KetukApplication`, dan komponen `SyncStatusBadge`.
-- **Tahap 3–5 UAS (Berikutnya):** Penyambungan ViewModel & layar Wali, Oma/Opa, dan Penjaga ke `KetukRepository` + `SyncStatusBadge`, QR Pairing nyata, Maps/GPS, dan automated tests.
+- **Tahap 3 UAS (Selesai):** Sesi offline startup di `SplashScreen`/`KetukNavHost`, sinkronisasi profil auth ke DataStore/Room, serta integrasi penuh Setup Wali (`DetailOmaOpa`, `CircleKeluarga`, `PilihPenjaga`) dan Core Wali (`Home`, `Riwayat`, `DetailAlert`, `Notifikasi`, `Profile`) ke `KetukRepository` + `SyncStatusBadge`.
+- **Tahap 4–5 UAS (Berikutnya):** QR Pairing nyata (Generator & CameraX/ML Kit), alur Oma/Opa & Penjaga offline-first, Maps/GPS, dan automated tests.
 

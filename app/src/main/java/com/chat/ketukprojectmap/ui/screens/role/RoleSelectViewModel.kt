@@ -1,7 +1,9 @@
 package com.chat.ketukprojectmap.ui.screens.role
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.chat.ketukprojectmap.KetukApplication
 import com.chat.ketukprojectmap.data.repository.AuthRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,8 +25,11 @@ data class RoleSelectState(
 )
 
 class RoleSelectViewModel(
+    application: Application
+) : AndroidViewModel(application) {
+
     private val repository: AuthRepository = AuthRepository()
-) : ViewModel() {
+    private val ketukRepository = (application as? KetukApplication)?.appContainer?.repository
 
     private val _selectedRole = MutableStateFlow<UserRole?>(null)
     val selectedRole: StateFlow<UserRole?> = _selectedRole.asStateFlow()
@@ -44,6 +49,9 @@ class RoleSelectViewModel(
             _state.update { RoleSelectState(isSaving = true) }
             try {
                 repository.updateRole(role.dbValue)
+                if (!com.chat.ketukprojectmap.BuildConfig.DEMO_MODE) {
+                    runCatching { ketukRepository?.syncAuthenticatedUser(roleOverride = role.dbValue) }
+                }
                 _state.update { RoleSelectState() }
                 onSuccess()
             } catch (e: CancellationException) {

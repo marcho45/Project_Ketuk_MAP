@@ -14,18 +14,28 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,6 +46,7 @@ import com.chat.ketukprojectmap.data.dummy.EscalationLevel
 import com.chat.ketukprojectmap.ui.components.FadeSlideIn
 import com.chat.ketukprojectmap.ui.components.staggerDelay
 import com.chat.ketukprojectmap.ui.theme.*
+import kotlinx.coroutines.launch
 
 // Jumlah item awal yang dianimasikan bertingkat (stagger). Item setelahnya
 // muncul tanpa delay supaya tetap mulus saat di-scroll.
@@ -46,11 +57,29 @@ fun RiwayatScreen(
     viewModel: RiwayatViewModel = viewModel(),
     onItemClick: (String) -> Unit = {}
 ) {
-    val selectedFilter by viewModel.selectedFilter.collectAsState()
-    val filteredItems by viewModel.filteredItems.collectAsState()
+    val isDemo = com.chat.ketukprojectmap.BuildConfig.DEMO_MODE
+    val uiState by viewModel.uiState.collectAsState()
+    val selectedFilter = uiState.selectedFilter
+    val filteredItems = uiState.items
     val colors = KetukTheme.colors
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var newTitle by rememberSaveable { mutableStateOf("") }
+    var newDescription by rememberSaveable { mutableStateOf("") }
+    var newLevel by rememberSaveable { mutableStateOf("NORMAL") }
+    var pendingDeleteItem by remember { mutableStateOf<ActivityItem?>(null) }
 
     val navBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    LaunchedEffect(uiState.errorMessage) {
+        val err = uiState.errorMessage
+        if (!isDemo && !err.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(err)
+            viewModel.clearError()
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -68,13 +97,44 @@ fun RiwayatScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             FadeSlideIn(delayMillis = 0) {
-                Text(
-                    text = "Riwayat aktivitas",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 24.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Riwayat aktivitas",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (!isDemo && uiState.hasActiveElder) {
+                        FilledTonalButton(
+                            onClick = {
+                                newTitle = ""
+                                newDescription = ""
+                                newLevel = "NORMAL"
+                                showAddDialog = true
+                            },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = Terakota,
+                                contentColor = colors.onAccent
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Tambah catatan",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(text = "Catat", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -93,17 +153,17 @@ fun RiwayatScreen(
                         onClick = { viewModel.selectFilter(RiwayatFilter.SEMUA) }
                     )
                     FilterChip(
-                        label = "Aktivitas",
+                        label = if (isDemo) "Aktivitas" else "Normal",
                         isSelected = selectedFilter == RiwayatFilter.AKTIVITAS,
                         onClick = { viewModel.selectFilter(RiwayatFilter.AKTIVITAS) }
                     )
                     FilterChip(
-                        label = "HP",
+                        label = if (isDemo) "HP" else "Darurat",
                         isSelected = selectedFilter == RiwayatFilter.HP,
                         onClick = { viewModel.selectFilter(RiwayatFilter.HP) }
                     )
                     FilterChip(
-                        label = "Sapa",
+                        label = if (isDemo) "Sapa" else "Peringatan",
                         isSelected = selectedFilter == RiwayatFilter.SAPA,
                         onClick = { viewModel.selectFilter(RiwayatFilter.SAPA) }
                     )
@@ -112,18 +172,49 @@ fun RiwayatScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            if (filteredItems.isEmpty()) {
+            if (!isDemo && uiState.isLoading) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = Terakota)
+                }
+            } else if (filteredItems.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 24.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "Belum ada riwayat",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(44.dp)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = if (selectedFilter == RiwayatFilter.SEMUA) {
+                                "Belum ada riwayat aktivitas"
+                            } else {
+                                "Tidak ada aktivitas pada filter ini"
+                            },
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary,
+                            textAlign = TextAlign.Center
+                        )
+                        if (!isDemo && uiState.hasActiveElder) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Tekan tombol + Catat untuk menambahkan catatan aktivitas manual.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
                 }
             } else {
                 LazyColumn(
@@ -136,9 +227,6 @@ fun RiwayatScreen(
                         items = filteredItems,
                         key = { _, item -> item.id }
                     ) { index, item ->
-                        // FIX: semua item memakai FadeSlideIn supaya animasinya konsisten.
-                        // Hanya STAGGER_ITEM_COUNT item awal yang diberi delay bertingkat;
-                        // sisanya delay 0 agar tidak "kosong" sesaat saat di-scroll.
                         FadeSlideIn(
                             delayMillis = if (index < STAGGER_ITEM_COUNT) {
                                 staggerDelay(index, baseDelayMillis = 160)
@@ -148,13 +236,125 @@ fun RiwayatScreen(
                         ) {
                             RiwayatItemCard(
                                 item = item,
-                                onClick = { onItemClick(item.id) }
+                                onClick = { onItemClick(item.id) },
+                                onDelete = if (!isDemo) {
+                                    { pendingDeleteItem = item }
+                                } else null
                             )
                         }
                     }
                 }
             }
         }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 80.dp)
+        )
+    }
+
+    if (!isDemo && showAddDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddDialog = false },
+            containerColor = colors.cardSurface,
+            title = {
+                Text(
+                    text = "Tambah Catatan Aktivitas",
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = newTitle,
+                        onValueChange = { newTitle = it.take(80) },
+                        label = { Text("Judul aktivitas") },
+                        placeholder = { Text("Mis. Oma minum obat pagi") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newDescription,
+                        onValueChange = { newDescription = it.take(240) },
+                        label = { Text("Keterangan") },
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("NORMAL" to "Normal", "L1" to "Peringatan", "L3" to "Darurat").forEach { (code, label) ->
+                            FilterChip(
+                                label = label,
+                                isSelected = newLevel == code,
+                                onClick = { newLevel = code }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = newTitle.isNotBlank(),
+                    onClick = {
+                        viewModel.addManualActivity(
+                            title = newTitle,
+                            description = newDescription.ifBlank { newTitle },
+                            escalationLevel = newLevel
+                        ) { msg ->
+                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                        }
+                        showAddDialog = false
+                    }
+                ) {
+                    Text("Simpan", color = Terakota, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddDialog = false }) {
+                    Text("Batal", color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    if (!isDemo && pendingDeleteItem != null) {
+        val target = pendingDeleteItem!!
+        AlertDialog(
+            onDismissRequest = { pendingDeleteItem = null },
+            containerColor = colors.cardSurface,
+            title = {
+                Text(
+                    text = "Hapus Catatan Aktivitas?",
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "Catatan \"${target.title}\" akan dihapus dari riwayat.",
+                    color = colors.textSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteActivity(target.id, target.title) { msg ->
+                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                        }
+                        pendingDeleteItem = null
+                    }
+                ) {
+                    Text("Hapus", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteItem = null }) {
+                    Text("Batal", color = colors.textSecondary)
+                }
+            }
+        )
     }
 }
 
@@ -200,7 +400,8 @@ fun FilterChip(
 @Composable
 fun RiwayatItemCard(
     item: ActivityItem,
-    onClick: () -> Unit = {}
+    onClick: () -> Unit = {},
+    onDelete: (() -> Unit)? = null
 ) {
     val colors = KetukTheme.colors
     Card(
@@ -266,6 +467,20 @@ fun RiwayatItemCard(
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
+            }
+
+            if (onDelete != null) {
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "Hapus ${item.title}",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
 
             Icon(
