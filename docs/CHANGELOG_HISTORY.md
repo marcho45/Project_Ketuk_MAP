@@ -1,3 +1,24 @@
+### [2026-12-07 02:29] Tahap 2 UAS: Mesin Offline-First Auto-Sync, Remote Data Source, Repository Layer, App Container, & SyncStatusIndicator
+- Alasan/permintaan: Membangun mesin sinkronisasi otomatis offline-first (Room Single Source of Truth + WorkManager + ConnectivityManager + Last-Write-Wins), remote data source Supabase 8 tabel, repository Full CRUD, DI container aplikasi, dan komponen reusable `SyncStatusBadge` di branch `uas-dev` tanpa mengubah layar UI existing maupun merusak flavor `demo`.
+- File diubah:
+  * `app/src/main/java/com/chat/ketukprojectmap/data/local/dao/KetukDaos.kt`: Menambahkan `observePendingCount(): Flow<Int>` pada seluruh 7 DAO Room untuk memantau total antrean sync secara reaktif.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/data/remote/KetukRemoteDataSource.kt` — Pembungkus Supabase Postgrest untuk seluruh 8 tabel (`profiles`, `elders`, `circle_members`, `guardians`, `activity_logs`, `notifications`, `location_logs`, `pairing_codes`) dengan idempotent `upsert` (`onConflict = "id"`) dan proteksi `BuildConfig.DEMO_MODE`.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/data/sync/NetworkMonitor.kt` — Pemantau konektivitas `ConnectivityManager.NetworkCallback` (`NET_CAPABILITY_INTERNET` & `NET_CAPABILITY_VALIDATED`) yang otomatis memicu `SyncScheduler.enqueueImmediateSync` saat transisi `false -> true`.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/data/sync/SyncScheduler.kt` — Penjadwal WorkManager `OneTimeWorkRequest` (exponential backoff, `APPEND_OR_REPLACE`) dan `PeriodicWorkRequest` tiap 15 menit dengan constraint `NetworkType.CONNECTED` (nonaktif pada `DEMO_MODE`).
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/data/sync/KetukSyncManager.kt` — Koordinator sync 2 fase (`Mutex` + `Dispatchers.IO`): Push berurutan relasional (`UserProfile -> Elder -> CircleMember & Guardian -> ActivityLog -> Notification & LocationLog`) + Pull Last-Write-Wins (`updatedAt`) yang melindungi edit lokal `PENDING_*` yang lebih baru, serta ekspos `syncUiState: StateFlow<SyncUiState>`.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/data/sync/KetukSyncWorker.kt` — `CoroutineWorker` untuk eksekusi `KetukSyncManager.syncNow()` dengan retry terbatas untuk error sementara/offline.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/data/repository/KetukRepository.kt` — Pusat Full CRUD Offline-First (Read dari Room `Flow`, Write ke Room dengan UUID client + `updatedAt` + `PENDING_*` lalu otomatis `enqueueImmediateSync`), termasuk generate/claim `pairing_codes` dan `clearLocalDataOnLogout()`.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/data/KetukAppContainer.kt` & `app/src/main/java/com/chat/ketukprojectmap/KetukApplication.kt` + registrasi `android:name=".KetukApplication"` di `app/src/main/AndroidManifest.xml`.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/ui/components/SyncStatusIndicator.kt` — Komponen reusable `SyncStatusBadge` (`SYNCED`, `SYNCING`, `PENDING`, `OFFLINE`, `ERROR`) berbasis `KetukTheme.colors` dengan `@Preview` Light & Dark Mode.
+  * `docs/CHANGELOG_HISTORY.md` & `docs/PROJECT_SUMMARY.md`: Pembaruan riwayat dan arsitektur Tahap 2 UAS.
+- Dampak ke layar/fitur/rubrik:
+  * Memenuhi inti kriteria **Offline-First & Automatic Sync (15%)** dan **MVVM Clean Architecture (8%)** siap disambungkan ke ViewModel & layar pada Tahap 3–5.
+  * Tidak ada perubahan pada layar UI existing (`ui/screens/...`), dan flavor `demo` tetap 100% terisolasi dari Supabase & WorkManager sync.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin`: BUILD SUCCESSFUL in 41s (0 errors, 0 warnings)
+
+---
+
 ### [2026-12-07 01:38] Tahap 1 UAS: Fondasi Data Offline-First (Housekeeping, Migrasi Supabase + RLS, Room KSP, DataStore, & Remote DTO)
 - Alasan/permintaan: Membangun fondasi arsitektur Clean MVVM + Offline-First di branch `uas-dev` untuk Tahap 1 UAS IF570L tanpa mengubah layar UI maupun merusak flavor `demo`.
 - File diubah:

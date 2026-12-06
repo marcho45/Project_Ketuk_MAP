@@ -34,6 +34,9 @@ interface UserProfileDao {
     @Query("SELECT * FROM user_profiles WHERE syncStatus != '${SyncStatus.SYNCED}'")
     suspend fun getPendingSync(): List<UserProfileEntity>
 
+    @Query("SELECT COUNT(*) FROM user_profiles WHERE syncStatus != '${SyncStatus.SYNCED}'")
+    fun observePendingCount(): Flow<Int>
+
     @Query("UPDATE user_profiles SET syncStatus = '${SyncStatus.SYNCED}', updatedAt = :updatedAt WHERE id = :id")
     suspend fun markSynced(id: String, updatedAt: Long)
 
@@ -73,6 +76,9 @@ interface ElderDao {
     @Query("SELECT * FROM elders WHERE syncStatus != '${SyncStatus.SYNCED}'")
     suspend fun getPendingSync(): List<ElderEntity>
 
+    @Query("SELECT COUNT(*) FROM elders WHERE syncStatus != '${SyncStatus.SYNCED}'")
+    fun observePendingCount(): Flow<Int>
+
     @Query("UPDATE elders SET syncStatus = '${SyncStatus.SYNCED}', updatedAt = :updatedAt WHERE id = :id")
     suspend fun markSynced(id: String, updatedAt: Long)
 
@@ -105,6 +111,9 @@ interface CircleMemberDao {
 
     @Query("SELECT * FROM circle_members WHERE syncStatus != '${SyncStatus.SYNCED}'")
     suspend fun getPendingSync(): List<CircleMemberEntity>
+
+    @Query("SELECT COUNT(*) FROM circle_members WHERE syncStatus != '${SyncStatus.SYNCED}'")
+    fun observePendingCount(): Flow<Int>
 
     @Query("UPDATE circle_members SET syncStatus = '${SyncStatus.SYNCED}', updatedAt = :updatedAt WHERE id = :id")
     suspend fun markSynced(id: String, updatedAt: Long)
@@ -142,6 +151,9 @@ interface GuardianDao {
     @Query("SELECT * FROM guardians WHERE syncStatus != '${SyncStatus.SYNCED}'")
     suspend fun getPendingSync(): List<GuardianEntity>
 
+    @Query("SELECT COUNT(*) FROM guardians WHERE syncStatus != '${SyncStatus.SYNCED}'")
+    fun observePendingCount(): Flow<Int>
+
     @Query("UPDATE guardians SET syncStatus = '${SyncStatus.SYNCED}', updatedAt = :updatedAt WHERE id = :id")
     suspend fun markSynced(id: String, updatedAt: Long)
 
@@ -177,6 +189,9 @@ interface ActivityLogDao {
 
     @Query("SELECT * FROM activity_logs WHERE syncStatus != '${SyncStatus.SYNCED}'")
     suspend fun getPendingSync(): List<ActivityLogEntity>
+
+    @Query("SELECT COUNT(*) FROM activity_logs WHERE syncStatus != '${SyncStatus.SYNCED}'")
+    fun observePendingCount(): Flow<Int>
 
     @Query("UPDATE activity_logs SET syncStatus = '${SyncStatus.SYNCED}', updatedAt = :updatedAt WHERE id = :id")
     suspend fun markSynced(id: String, updatedAt: Long)
@@ -220,6 +235,9 @@ interface NotificationDao {
     @Query("SELECT * FROM notifications WHERE syncStatus != '${SyncStatus.SYNCED}'")
     suspend fun getPendingSync(): List<NotificationEntity>
 
+    @Query("SELECT COUNT(*) FROM notifications WHERE syncStatus != '${SyncStatus.SYNCED}'")
+    fun observePendingCount(): Flow<Int>
+
     @Query("UPDATE notifications SET syncStatus = '${SyncStatus.SYNCED}', updatedAt = :updatedAt WHERE id = :id")
     suspend fun markSynced(id: String, updatedAt: Long)
 
@@ -258,6 +276,9 @@ interface LocationLogDao {
 
     @Query("SELECT * FROM location_logs WHERE syncStatus != '${SyncStatus.SYNCED}'")
     suspend fun getPendingSync(): List<LocationLogEntity>
+
+    @Query("SELECT COUNT(*) FROM location_logs WHERE syncStatus != '${SyncStatus.SYNCED}'")
+    fun observePendingCount(): Flow<Int>
 
     @Query("UPDATE location_logs SET syncStatus = '${SyncStatus.SYNCED}', updatedAt = :updatedAt WHERE id = :id")
     suspend fun markSynced(id: String, updatedAt: Long)

@@ -1,6 +1,6 @@
 # Project Summary - Ketuk Project MAP
 
-**Terakhir diperbarui:** 2026-12-07 (Tahap 1 UAS — Fondasi Data Offline-First: Supabase Schema/RLS, Room KSP, DataStore, & DTO)
+**Terakhir diperbarui:** 2026-12-07 (Tahap 2 UAS — Mesin Offline-First Auto-Sync, Remote Data Source, Repository Layer, App Container, & SyncStatusIndicator)
 
 ---
 
@@ -40,8 +40,10 @@
 
 ```
 com.chat.ketukprojectmap/
+├── KetukApplication.kt                 # (BARU Tahap 2 UAS) Application entry point + start NetworkMonitor & Periodic Sync
 ├── MainActivity.kt
 ├── data/
+│   ├── KetukAppContainer.kt            # (BARU Tahap 2 UAS) Manual DI container singleton Room/DataStore/Sync/Repository
 │   ├── dummy/
 │   │   ├── DummyModels.kt              # Data class Elder, CircleMember, Guardian, ActivityItem, dll.
 │   │   └── DummyData.kt                # Data terpusat sesuai Figma 01-05 & 3 Akun Demo
@@ -50,17 +52,24 @@ com.chat.ketukprojectmap/
 │   │   ├── KetukDatabase.kt            # Singleton RoomDatabase (7 tabel)
 │   │   ├── UserPreferencesDataStore.kt # Jetpack DataStore Preferences (sesi, elder aktif, tema, sync)
 │   │   ├── entity/KetukEntities.kt     # 7 Room @Entity (client UUID, syncStatus, updatedAt, isDeleted)
-│   │   └── dao/KetukDaos.kt            # 7 Room @Dao Full CRUD + pending sync queries
+│   │   └── dao/KetukDaos.kt            # 7 Room @Dao Full CRUD + pending sync & observePendingCount
 │   ├── model/                          # Model data Home & Lokasi
 │   │   ├── HomeSampleData.kt
 │   │   └── LokasiSampleData.kt
 │   ├── remote/
 │   │   ├── SupabaseProvider.kt         # Lazy SupabaseClient (hanya diakses saat DEMO_MODE == false)
+│   │   ├── KetukRemoteDataSource.kt    # (BARU Tahap 2 UAS) Wrapper Postgrest 8 tabel + idempotent upsert
 │   │   └── dto/KetukDtos.kt            # (BARU Tahap 1 UAS) 8 DTO @Serializable + Entity <-> DTO mappers
+│   ├── sync/                           # (BARU Tahap 2 UAS) Mesin Auto-Sync Offline-First
+│   │   ├── NetworkMonitor.kt           # ConnectivityManager.NetworkCallback + auto-trigger reconnect sync
+│   │   ├── SyncScheduler.kt            # WorkManager OneTime & Periodic (15m) connected sync scheduler
+│   │   ├── KetukSyncManager.kt         # Push FK-ordered + Pull Last-Write-Wins + reactive SyncUiState
+│   │   └── KetukSyncWorker.kt          # CoroutineWorker latar belakang
 │   └── repository/
 │       ├── AuthRepository.kt           # Interface + factory tunggal via BuildConfig.DEMO_MODE
 │       ├── SupabaseAuthRepository.kt   # Pembungkus kode Supabase Auth asli (100% utuh)
-│       └── FakeAuthRepository.kt       # Autentikasi in-memory (delay 800ms) untuk 3 akun demo
+│       ├── FakeAuthRepository.kt       # Autentikasi in-memory (delay 800ms) untuk 3 akun demo
+│       └── KetukRepository.kt          # (BARU Tahap 2 UAS) Full CRUD Offline-First Repository
 ├── navigation/
 │   ├── KetukNavHost.kt                 # NavHost lengkap dengan route Setup Wali & detail_alert/{itemId}
 │   └── Routes.kt                       # Konstanta route + helper homeRouteForRole & setupRouteForRole
@@ -70,7 +79,8 @@ com.chat.ketukprojectmap/
     │   ├── KetukButton.kt
     │   ├── KetukSecondaryButton.kt
     │   ├── KetukTextField.kt
-    │   └── StatusChip.kt
+    │   ├── StatusChip.kt
+    │   └── SyncStatusIndicator.kt      # (BARU Tahap 2 UAS) SyncStatusBadge 5 state Light/Dark
     ├── screens/
     │   ├── splash/SplashScreen.kt
     │   ├── onboarding/ (OnboardingScreen.kt, OnboardingViewModel.kt)
@@ -130,5 +140,6 @@ com.chat.ketukprojectmap/
 - **Tahap 4 (Selesai):** Implementasi alur Penjaga (`GuardianHomeScreen` 3 tab: Beranda dengan banner interaktif, Lokasi dengan kontrol peta & `GuardianLocationHistoryScreen` 7 hari, serta `GuardianProfileScreen`).
 - **Tahap Audit & Perbaikan (Selesai):** Pembersihan `ic_launcher` di `mipmap-anydpi`, pemetaan ID aktivitas Beranda Wali, form live validation, `rememberSaveable` state preservation, dan proteksi fully-qualified `BuildConfig`.
 - **Tahap 1 UAS (Selesai):** Housekeeping repo, migrasi 8 tabel Supabase + 23 index + RLS `TO authenticated`, Room Database (KSP) + DataStore + WorkManager dependency, serta Remote DTO & bidirectional mappers (`supabase/migrations/`).
-- **Tahap 2 UAS (Berikutnya):** Implementasi Offline-First Repositories, Sync Engine (WorkManager + Last-Write-Wins), dan integrasi ke ViewModel flavor `full`.
+- **Tahap 2 UAS (Selesai):** `KetukRemoteDataSource` (8 tabel), mesin auto-sync (`NetworkMonitor`, `SyncScheduler`, `KetukSyncManager`, `KetukSyncWorker`), `KetukRepository` Full CRUD offline-first, `KetukAppContainer`/`KetukApplication`, dan komponen `SyncStatusBadge`.
+- **Tahap 3–5 UAS (Berikutnya):** Penyambungan ViewModel & layar Wali, Oma/Opa, dan Penjaga ke `KetukRepository` + `SyncStatusBadge`, QR Pairing nyata, Maps/GPS, dan automated tests.
 
