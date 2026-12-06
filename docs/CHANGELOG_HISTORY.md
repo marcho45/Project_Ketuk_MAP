@@ -1,3 +1,22 @@
+### [2026-12-07 01:38] Tahap 1 UAS: Fondasi Data Offline-First (Housekeeping, Migrasi Supabase + RLS, Room KSP, DataStore, & Remote DTO)
+- Alasan/permintaan: Membangun fondasi arsitektur Clean MVVM + Offline-First di branch `uas-dev` untuk Tahap 1 UAS IF570L tanpa mengubah layar UI maupun merusak flavor `demo`.
+- File diubah:
+  * `.gitignore`: Menambahkan `.kotlin/` dan menghapus tracking cache `.kotlin/sessions/kotlin-compiler-7100341000797823991.salive` dari index Git.
+  * Dihapus: `app/src/main/java/com/chat/ketukprojectmap/data/model/RiwayatSampleData.kt` (dead code tanpa referensi).
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/home/HomeViewModel.kt`: Menghapus dead code `_selectedTab`, `selectedTab`, dan `selectTab()`.
+  * Baru: `supabase/migrations/20261206183517_uas_ketuk_tables_and_indexes.sql`, `20261206183539_uas_ketuk_rls_and_helpers.sql`, `20261206183553_uas_ketuk_security_hardening.sql` — Salinan 3 migrasi yang diterapkan ke Supabase (`profiles` ditambah `email`/`updated_at`, 7 tabel baru `elders`, `circle_members`, `guardians`, `pairing_codes`, `activity_logs`, `notifications`, `location_logs`, 23 index FK/`updated_at`, fungsi helper `private.*`, trigger klaim pairing otomatis, dan RLS `TO authenticated` pada seluruh 8 tabel).
+  * `gradle/libs.versions.toml`, `build.gradle.kts`, `app/build.gradle.kts`: Menambahkan plugin KSP `2.3.6` serta dependency Room `2.8.5`, DataStore Preferences `1.3.0`, dan WorkManager `2.12.0`.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/data/local/SyncStatus.kt`, `entity/KetukEntities.kt`, `dao/KetukDaos.kt`, `KetukDatabase.kt`, `UserPreferencesDataStore.kt` — Lapisan Room SQLite Offline-First (7 entity berbasis UUID client + `syncStatus` + `updatedAt` + `isDeleted`, 7 DAO Full CRUD + sync, singleton database thread-safe) dan Jetpack DataStore Preferences.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/data/remote/dto/KetukDtos.kt` — 8 DTO `@Serializable` (`@SerialName` snake_case) + helper konversi timestamp ISO-8601 <-> epoch millis (`minSdk 26`) + mapper dua arah `Entity <-> DTO`.
+  * `docs/PROJECT_SUMMARY.md`, `docs/CHANGELOG_HISTORY.md`: Sinkronisasi dokumentasi arsitektur dan riwayat Tahap 1 UAS.
+- Dampak ke layar/fitur/rubrik:
+  * Fondasi Offline-First & Backend UAS siap dipakai pada Tahap 2 (Repository + Sync Engine WorkManager) dengan 0 perubahan pada layar UI dan 0 celah keamanan kritis pada hasil `get_advisors` Supabase.
+  * Flavor `demo` tetap 100% utuh dan kompatibel bersama flavor `full`.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin`: BUILD SUCCESSFUL in 2m 58s (0 errors)
+
+---
+
 ### [2026-10-22 09:50] Penyeragaman Panjang Kode Verifikasi OTP 6 Digit untuk Demo dan Full
 - Alasan/permintaan: Menyesuaikan panjang kode OTP pada layar verifikasi (`VerificationViewModel.kt`) menjadi 6 digit untuk kedua build variant (`demo` dan `full`), selaras dengan konfigurasi default token autentikasi Supabase Auth. Memastikan tidak ada file/kode lain yang diubah.
 - File diubah:

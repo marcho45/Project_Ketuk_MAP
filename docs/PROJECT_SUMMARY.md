@@ -1,6 +1,6 @@
 # Project Summary - Ketuk Project MAP
 
-**Terakhir diperbarui:** 2026-10-21 (Tahap 4 Selesai & Perbaikan Audit UTS)
+**Terakhir diperbarui:** 2026-12-07 (Tahap 1 UAS — Fondasi Data Offline-First: Supabase Schema/RLS, Room KSP, DataStore, & DTO)
 
 ---
 
@@ -18,7 +18,9 @@
 ## 2. Tech Stack & Konfigurasi Build Variant (`demo` vs `full`)
 
 ### Platform & Versi Aktual (`app/build.gradle.kts` & `gradle/libs.versions.toml`)
-- **Bahasa & Build:** Kotlin `2.2.10`, AGP `9.4.1`, Compose BOM `2026.02.01`
+- **Bahasa & Build:** Kotlin `2.2.10`, AGP `9.4.1`, KSP `2.3.6`, Compose BOM `2026.02.01`
+- **Offline-First & Background:** Room `2.8.5`, DataStore Preferences `1.3.0`, WorkManager `2.12.0`
+- **Backend (Flavor `full`):** Supabase Kotlin SDK BOM `3.2.6` (`auth-kt`, `postgrest-kt`, `compose-auth`), Ktor Client Android `3.3.1`
 - **SDK:** `minSdk = 26`, `compileSdk = 37`, `targetSdk = 37`
 - **Package Name:** `com.chat.ketukprojectmap` (variant `demo`: `com.chat.ketukprojectmap.demo`)
 
@@ -43,12 +45,18 @@ com.chat.ketukprojectmap/
 │   ├── dummy/
 │   │   ├── DummyModels.kt              # Data class Elder, CircleMember, Guardian, ActivityItem, dll.
 │   │   └── DummyData.kt                # Data terpusat sesuai Figma 01-05 & 3 Akun Demo
+│   ├── local/                          # (BARU Tahap 1 UAS) Lapisan Offline-First Room & DataStore
+│   │   ├── SyncStatus.kt               # Konstanta SYNCED / PENDING_CREATE / PENDING_UPDATE / PENDING_DELETE
+│   │   ├── KetukDatabase.kt            # Singleton RoomDatabase (7 tabel)
+│   │   ├── UserPreferencesDataStore.kt # Jetpack DataStore Preferences (sesi, elder aktif, tema, sync)
+│   │   ├── entity/KetukEntities.kt     # 7 Room @Entity (client UUID, syncStatus, updatedAt, isDeleted)
+│   │   └── dao/KetukDaos.kt            # 7 Room @Dao Full CRUD + pending sync queries
 │   ├── model/                          # Model data Home & Lokasi
 │   │   ├── HomeSampleData.kt
-│   │   ├── LokasiSampleData.kt
-│   │   └── RiwayatSampleData.kt
+│   │   └── LokasiSampleData.kt
 │   ├── remote/
-│   │   └── SupabaseProvider.kt         # Lazy SupabaseClient (hanya diakses saat DEMO_MODE == false)
+│   │   ├── SupabaseProvider.kt         # Lazy SupabaseClient (hanya diakses saat DEMO_MODE == false)
+│   │   └── dto/KetukDtos.kt            # (BARU Tahap 1 UAS) 8 DTO @Serializable + Entity <-> DTO mappers
 │   └── repository/
 │       ├── AuthRepository.kt           # Interface + factory tunggal via BuildConfig.DEMO_MODE
 │       ├── SupabaseAuthRepository.kt   # Pembungkus kode Supabase Auth asli (100% utuh)
@@ -121,5 +129,6 @@ com.chat.ketukprojectmap/
 ## 6. Daftar TODO & Tahap Berikutnya
 - **Tahap 4 (Selesai):** Implementasi alur Penjaga (`GuardianHomeScreen` 3 tab: Beranda dengan banner interaktif, Lokasi dengan kontrol peta & `GuardianLocationHistoryScreen` 7 hari, serta `GuardianProfileScreen`).
 - **Tahap Audit & Perbaikan (Selesai):** Pembersihan `ic_launcher` di `mipmap-anydpi`, pemetaan ID aktivitas Beranda Wali, form live validation, `rememberSaveable` state preservation, dan proteksi fully-qualified `BuildConfig`.
-- **Tahap 5 (Berikutnya):** Pembuatan `README.txt` UTS di root project, rekaman video demo 5 menit sesuai skrip rubrik, dan pengemasan file zip tugas.
+- **Tahap 1 UAS (Selesai):** Housekeeping repo, migrasi 8 tabel Supabase + 23 index + RLS `TO authenticated`, Room Database (KSP) + DataStore + WorkManager dependency, serta Remote DTO & bidirectional mappers (`supabase/migrations/`).
+- **Tahap 2 UAS (Berikutnya):** Implementasi Offline-First Repositories, Sync Engine (WorkManager + Last-Write-Wins), dan integrasi ke ViewModel flavor `full`.
 
