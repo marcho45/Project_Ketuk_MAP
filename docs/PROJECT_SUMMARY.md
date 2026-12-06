@@ -1,6 +1,6 @@
 # Project Summary - Ketuk Project MAP
 
-**Terakhir diperbarui:** 2026-12-07 (Tahap 5 UAS — Fitur Native #2: GPS + OSMDroid + Local Notifications + Battery/Heartbeat & Integrasi End-to-End Oma/Opa, Lokasi Wali, dan Penjaga)
+**Terakhir diperbarui:** 2026-12-07 (Tahap 6 Final Polish UAS — Auto-Link Penjaga Lintas-Perangkat, Unit Tests 14/14 PASS, & Verifikasi 3 APK Siap Demo Video)
 
 ---
 
@@ -154,5 +154,5 @@ com.chat.ketukprojectmap/
 - **Tahap 3 UAS (Selesai):** Sesi offline startup di `SplashScreen`/`KetukNavHost`, sinkronisasi profil auth ke DataStore/Room, serta integrasi penuh Setup Wali (`DetailOmaOpa`, `CircleKeluarga`, `PilihPenjaga`) dan Core Wali (`Home`, `Riwayat`, `DetailAlert`, `Notifikasi`, `Profile`) ke `KetukRepository` + `SyncStatusBadge`.
 - **Tahap 4 UAS (Selesai):** Fitur Native QR Pairing nyata (`QrBitmapGenerator` ZXing `3.5.4`, `QrWaliScreen` polling 3 detik + `Intent.ACTION_SEND` & `ClipboardManager`, `OmaViewModel` + `ScanQrScreen` CameraX `1.7.0` + ML Kit `17.3.0` + runtime permission `CAMERA` & manual fallback).
 - **Tahap 5 UAS (Selesai):** Fitur Native #2 (`play-services-location:21.4.0`, `osmdroid-android:6.1.20`, `LocationHelper`, `BatteryHelper`, `KetukNotificationHelper`, `NativeIntentHelper`, `OmaHeartbeatWorker`, `KetukOsmMap`) serta integrasi end-to-end Offline-First pada `OmaPermissionsScreen`, `OmaPassiveScreen`, `LokasiScreen`, `GuardianHomeScreen`, `GuardianLokasiScreen`, `GuardianLocationHistoryScreen`, dan `GuardianProfileScreen`.
-- **Tahap 6 UAS (Berikutnya):** Automated tests (Unit & Instrumentation), audit performa/lint, dan persiapan deliverables final UAS.
+- **Tahap 6 UAS (Selesai):** Migrasi auto-link Penjaga lintas-perangkat (`guardians.email` + trigger `user_id` di Supabase, Room DB v2, Empty State Penjaga + `"Segarkan Data"`), sapu bersih sisa mockup/fallback (`DetailAlertScreen`, `LoginScreen`), 14 unit test (`KetukMapperAndSyncTest`, `AuthAndValidationTest`, `ExampleUnitTest`) + perbaikan `ExampleInstrumentedTest`, serta verifikasi build `assembleDemoDebug`, `assembleFullDebug`, dan `assembleFullRelease` (0 error).
 

@@ -271,6 +271,7 @@ class KetukRepository(
         elderId: String,
         name: String,
         phone: String = "",
+        email: String? = null,
         distanceMeters: Int = 150,
         isActive: Boolean = true,
         userId: String? = null
@@ -279,6 +280,7 @@ class KetukRepository(
         val targetId = id ?: UUID.randomUUID().toString()
         val existing = database.guardianDao().getById(targetId)
         val syncStatus = if (existing == null) SyncStatus.PENDING_CREATE else SyncStatus.PENDING_UPDATE
+        val cleanEmail = email?.trim()?.lowercase()?.ifBlank { null }
 
         val entity = GuardianEntity(
             id = targetId,
@@ -286,6 +288,7 @@ class KetukRepository(
             userId = userId ?: existing?.userId,
             name = name.trim(),
             phone = phone.trim(),
+            email = cleanEmail ?: existing?.email,
             distanceMeters = distanceMeters.coerceAtLeast(0),
             isActive = isActive,
             createdAt = existing?.createdAt ?: now,

@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +33,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chat.ketukprojectmap.R
 import com.chat.ketukprojectmap.data.dummy.DummyData
 import com.chat.ketukprojectmap.data.dummy.EscalationLevel
+import com.chat.ketukprojectmap.data.nativehelper.NativeIntentHelper
 import com.chat.ketukprojectmap.ui.components.FadeSlideIn
 import com.chat.ketukprojectmap.ui.theme.*
 import kotlinx.coroutines.launch
@@ -47,6 +49,7 @@ fun DetailAlertScreen(
     val isDemo = com.chat.ketukprojectmap.BuildConfig.DEMO_MODE
     val uiState by viewModel.uiState.collectAsState()
     val colors = KetukTheme.colors
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -335,10 +338,28 @@ fun DetailAlertScreen(
                         // Tombol Aksi 1: Telepon Oma
                         Button(
                             onClick = {
-                                scope.launch {
-                                    snackbarHostState.showSnackbar(
-                                        "Simulasi Mockup: Menelepon $elderNickname ($elderFullName)..."
-                                    )
+                                if (isDemo) {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            "Simulasi Mockup: Menelepon $elderNickname ($elderFullName)..."
+                                        )
+                                    }
+                                } else {
+                                    val phone = uiState.guardianPhone
+                                    if (phone.isBlank()) {
+                                        scope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar("Nomor telepon kontak belum diisi.")
+                                        }
+                                    } else {
+                                        val opened = NativeIntentHelper.openPhoneDialer(context, phone)
+                                        if (!opened) {
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar("Gagal membuka aplikasi telepon.")
+                                            }
+                                        }
+                                    }
                                 }
                             },
                             modifier = Modifier

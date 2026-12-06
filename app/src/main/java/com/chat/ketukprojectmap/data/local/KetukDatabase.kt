@@ -29,7 +29,7 @@ import com.chat.ketukprojectmap.data.local.entity.UserProfileEntity
         NotificationEntity::class,
         LocationLogEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class KetukDatabase : RoomDatabase() {

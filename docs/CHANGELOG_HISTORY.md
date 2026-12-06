@@ -1,3 +1,24 @@
+### [2026-12-07 03:53] Tahap 6 UAS: Final Polish — Auto-Link Penjaga Lintas-Perangkat, Sapu Bersih Mockup, Unit & Instrumented Tests, dan Build Verifikasi 3 APK
+- Alasan/permintaan: Menyelesaikan final polish UAS IF570L agar akun Penjaga lintas-perangkat otomatis tertaut ke data Oma/Wali (lolos RLS `can_access_elder`), menyapu bersih sisa fallback/mockup di flavor `full`, menambahkan unit test & memperbaiki instrumented test lintas-flavor, serta memverifikasi build APK `demoDebug`, `fullDebug`, dan `fullRelease`.
+- File diubah:
+  * Baru: `supabase/migrations/20261207033251_uas_ketuk_guardian_auto_link.sql` (dan diterapkan ke Supabase project `bvawgpslysxuhrbbafwf`): Menambahkan kolom `public.guardians.email`, index `idx_guardians_lower_email` & `idx_profiles_lower_email`, trigger `trg_guardians_auto_link_user_id` (`BEFORE INSERT OR UPDATE` pada `public.guardians`), dan trigger `trg_profiles_backfill_guardian_user_id` (`AFTER INSERT OR UPDATE OF email, phone` pada `public.profiles`) dengan `SECURITY DEFINER` + `SET search_path = ''`. Hasil `get_advisors`: **0 critical security error**.
+  * `KetukEntities.kt`, `KetukDtos.kt`, `KetukDatabase.kt` (bump `version = 2`), `KetukRepository.kt`, `WaliSetupViewModel.kt`, & `WaliSetupScreens.kt` (`PilihPenjagaScreen`): Menambahkan field opsional `"Email Akun Penjaga (opsional)"` pada entitas, DTO, repository, dan dialog Tambah/Edit Penjaga.
+  * `GuardianViewModel.kt` & `GuardianHomeScreen.kt`: Menambahkan `triggerManualSync()` dan Empty State informatif saat Penjaga belum ditautkan oleh Wali (menampilkan email akun Penjaga + tombol `"Segarkan Data"`).
+  * `DetailAlertViewModel.kt` & `DetailAlertScreen.kt`: Menyambungkan tombol `"Telepon Oma"` di flavor `full` ke `NativeIntentHelper.openPhoneDialer(...)` (menggantikan sisa snackbar simulasi).
+  * `LoginScreen.kt`: Menambahkan `SnackbarHost` ramah pada fallback `rememberSignInWithGoogle` (`"Google Sign-In tidak tersedia di perangkat ini, silakan gunakan login email."`).
+  * `gradle.properties`: Menaikkan `org.gradle.jvmargs` dari `-Xmx2048m` menjadi `-Xmx4096m -XX:MaxMetaspaceSize=1024m` agar build multi-APK + `lintVitalFullRelease` bebas `OutOfMemoryError`.
+  * Baru: `app/src/test/java/com/chat/ketukprojectmap/KetukMapperAndSyncTest.kt` (8 unit test: `TimestampMapper`, mapper `Entity <-> DTO` seluruh entitas termasuk `guardians.email`, `SyncStatus`/Last-Write-Wins, dan parser `QrBitmapGenerator`) & `AuthAndValidationTest.kt` (5 unit test: `FakeAuthRepository` + validasi form).
+  * `app/src/androidTest/java/com/chat/ketukprojectmap/ExampleInstrumentedTest.kt`: Menggunakan `com.chat.ketukprojectmap.BuildConfig.APPLICATION_ID` agar lulus di flavor `demo` maupun `full`.
+  * `README.txt`, `docs/SCREENS.md`, `docs/PROJECT_SUMMARY.md`, & `docs/CHANGELOG_HISTORY.md`: Perbaikan typo NIM Lintang (`126968`) di Bagian 2 `README.txt` dan pemutakhiran dokumentasi akhir UAS.
+- Dampak ke layar/fitur/rubrik:
+  * Pengujian lintas-perangkat 3 peran (Wali, Oma/Opa, Penjaga) di flavor `full` kini terhubung penuh secara otomatis via QR Pairing dan Auto-Link Penjaga (email/HP) yang lolos RLS.
+  * Seluruh unit test lulus 100% dan ketiga APK (`demoDebug`, `fullDebug`, `fullRelease`) siap uji coba & rekam Demo Video UAS.
+- Hasil build/lint:
+  * `./gradlew testDemoDebugUnitTest testFullDebugUnitTest`: **BUILD SUCCESSFUL** — 14/14 unit test PASS per flavor (28/28 total).
+  * `./gradlew assembleDemoDebug assembleFullDebug assembleFullRelease`: **BUILD SUCCESSFUL in 4m 29s** (0 errors, termasuk `lintVitalFullRelease`).
+
+---
+
 ### [2026-12-07 03:28] Tahap 5 UAS: Fitur Native #2 (GPS, OSMDroid, Local Notifications, Battery/Heartbeat) & Integrasi End-to-End Oma/Opa, Lokasi Wali, dan Penjaga
 - Alasan/permintaan: Menyelesaikan fitur native #2 (GPS FusedLocationProviderClient + Geocoder, peta interaktif OSMDroid tanpa API key dengan local tile caching, Android Local Notifications, pembacaan baterai nyata + WorkManager heartbeat Oma, serta Android Native Intents rute & telepon) dan menghubungkan seluruh layar Oma/Opa, Lokasi Wali, dan Penjaga secara end-to-end ke Room Single Source of Truth + Auto-Sync Supabase pada flavor `full` (`!BuildConfig.DEMO_MODE`), tanpa merusak flavor `demo` (UTS).
 - File diubah:

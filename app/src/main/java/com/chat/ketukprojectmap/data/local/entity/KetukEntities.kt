@@ -82,6 +82,7 @@ data class GuardianEntity(
     val userId: String? = null,
     val name: String,
     val phone: String = "",
+    val email: String? = null,
     val distanceMeters: Int = 150,
     val isActive: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),

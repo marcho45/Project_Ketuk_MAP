@@ -258,7 +258,13 @@ class WaliSetupViewModel(
 
     // ===== Penjaga Terdekat Full CRUD =====
 
-    fun addGuardian(name: String, phone: String, distanceMeters: Int, onDone: (String) -> Unit = {}) {
+    fun addGuardian(
+        name: String,
+        phone: String,
+        distanceMeters: Int,
+        email: String? = null,
+        onDone: (String) -> Unit = {}
+    ) {
         val repo = repository ?: return
         val elderId = _uiState.value.activeElder?.id ?: run {
             _uiState.update { it.copy(errorMessage = "Data Oma/Opa belum tersedia") }
@@ -271,6 +277,7 @@ class WaliSetupViewModel(
                     elderId = elderId,
                     name = name,
                     phone = phone,
+                    email = email,
                     distanceMeters = distanceMeters,
                     isActive = makeActive
                 )
@@ -288,6 +295,7 @@ class WaliSetupViewModel(
         name: String,
         phone: String,
         distanceMeters: Int,
+        email: String? = null,
         onDone: (String) -> Unit = {}
     ) {
         val repo = repository ?: return
@@ -298,6 +306,7 @@ class WaliSetupViewModel(
                     elderId = guardian.elderId,
                     name = name,
                     phone = phone,
+                    email = email,
                     distanceMeters = distanceMeters,
                     isActive = guardian.isActive,
                     userId = guardian.userId

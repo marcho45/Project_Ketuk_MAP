@@ -306,6 +306,32 @@ class GuardianViewModel(
         _uiState.update { it.copy(errorMessage = null) }
     }
 
+    /** Memicu sinkronisasi langsung dari Supabase untuk menarik penugasan Penjaga terbaru. */
+    fun triggerManualSync(onDone: (String) -> Unit = {}) {
+        if (isDemo || repository == null) {
+            onDone("Data sudah terbaru")
+            return
+        }
+        if (_uiState.value.isSubmitting) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmitting = true, errorMessage = null) }
+            try {
+                repository.triggerSyncNow()
+                _uiState.update { it.copy(isSubmitting = false) }
+                onDone("Sinkronisasi data Penjaga selesai")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isSubmitting = false,
+                        errorMessage = e.localizedMessage ?: "Gagal menyegarkan data"
+                    )
+                }
+            }
+        }
+    }
+
     fun confirmSafe(onDone: (String) -> Unit = {}) {
         if (isDemo || repository == null) {
             val message = "Simulasi Mockup: Status 'Oma aman' terkirim ke Nanda (Wali)"

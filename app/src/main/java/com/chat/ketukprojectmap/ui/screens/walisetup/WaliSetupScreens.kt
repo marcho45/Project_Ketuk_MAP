@@ -1524,6 +1524,7 @@ fun PilihPenjagaScreen(
     var editingGuardian by remember { mutableStateOf<GuardianEntity?>(null) }
     var dialogName by rememberSaveable { mutableStateOf("") }
     var dialogPhone by rememberSaveable { mutableStateOf("") }
+    var dialogEmail by rememberSaveable { mutableStateOf("") }
     var dialogDistance by rememberSaveable { mutableStateOf("150") }
     var pendingDeleteGuardian by remember { mutableStateOf<GuardianEntity?>(null) }
 
@@ -1765,6 +1766,7 @@ fun PilihPenjagaScreen(
                                         editingGuardian = null
                                         dialogName = ""
                                         dialogPhone = ""
+                                        dialogEmail = ""
                                         dialogDistance = "150"
                                         showGuardianDialog = true
                                     },
@@ -1822,6 +1824,13 @@ fun PilihPenjagaScreen(
                                                 fontSize = 11.sp,
                                                 color = colors.textPrimary.copy(alpha = 0.55f)
                                             )
+                                            if (!guardian.email.isNullOrBlank()) {
+                                                Text(
+                                                    text = guardian.email,
+                                                    fontSize = 11.sp,
+                                                    color = Terakota.copy(alpha = 0.85f)
+                                                )
+                                            }
                                         }
 
                                         IconButton(
@@ -1829,6 +1838,7 @@ fun PilihPenjagaScreen(
                                                 editingGuardian = guardian
                                                 dialogName = guardian.name
                                                 dialogPhone = guardian.phone
+                                                dialogEmail = guardian.email.orEmpty()
                                                 dialogDistance = guardian.distanceMeters.toString()
                                                 showGuardianDialog = true
                                             },
@@ -1877,6 +1887,7 @@ fun PilihPenjagaScreen(
                             editingGuardian = null
                             dialogName = ""
                             dialogPhone = ""
+                            dialogEmail = ""
                             dialogDistance = "150"
                             showGuardianDialog = true
                         },
@@ -1957,6 +1968,16 @@ fun PilihPenjagaScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
+                        value = dialogEmail,
+                        onValueChange = { dialogEmail = it.trim().take(100) },
+                        label = { Text("Email Akun Penjaga (opsional)") },
+                        placeholder = { Text("contoh@email.com") },
+                        supportingText = { Text("Untuk tautan otomatis ke akun Penjaga") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
                         value = dialogDistance,
                         onValueChange = { dialogDistance = it.filter { ch -> ch.isDigit() }.take(5) },
                         label = { Text("Estimasi jarak (meter)") },
@@ -1971,12 +1992,13 @@ fun PilihPenjagaScreen(
                     enabled = dialogName.isNotBlank() && distanceInt != null,
                     onClick = {
                         val meters = distanceInt ?: 150
+                        val optEmail = dialogEmail.trim().ifBlank { null }
                         if (currentEdit == null) {
-                            setupViewModel.addGuardian(dialogName, dialogPhone, meters) { msg ->
+                            setupViewModel.addGuardian(dialogName, dialogPhone, meters, optEmail) { msg ->
                                 scope.launch { snackbarHostState.showSnackbar(msg) }
                             }
                         } else {
-                            setupViewModel.updateGuardian(currentEdit, dialogName, dialogPhone, meters) { msg ->
+                            setupViewModel.updateGuardian(currentEdit, dialogName, dialogPhone, meters, optEmail) { msg ->
                                 scope.launch { snackbarHostState.showSnackbar(msg) }
                             }
                         }

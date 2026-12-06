@@ -33,7 +33,8 @@ data class DetailAlertUiState(
     val elderAge: Int = DummyData.defaultElder.age,
     val elderAddress: String = DummyData.defaultElder.address,
     val guardianName: String = DummyData.primaryGuardian.name,
-    val guardianDistance: String = DummyData.primaryGuardian.distanceText
+    val guardianDistance: String = DummyData.primaryGuardian.distanceText,
+    val guardianPhone: String = DummyData.primaryGuardian.phone
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -104,7 +105,8 @@ class DetailAlertViewModel(
                     elderAge = elder?.age ?: 0,
                     elderAddress = elder?.address?.ifBlank { "Alamat belum diatur" } ?: "Alamat belum diatur",
                     guardianName = primaryGuard?.name ?: "Penjaga Terdekat",
-                    guardianDistance = primaryGuard?.let { "${it.distanceMeters} m" } ?: "-"
+                    guardianDistance = primaryGuard?.let { "${it.distanceMeters} m" } ?: "-",
+                    guardianPhone = primaryGuard?.phone.orEmpty()
                 )
             }.collect { next ->
                 _uiState.value = next

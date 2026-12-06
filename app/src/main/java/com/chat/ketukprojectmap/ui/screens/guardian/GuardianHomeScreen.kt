@@ -170,6 +170,14 @@ fun GuardianHomeScreen(
                             }
                         )
                     }
+                },
+                onRefreshSync = {
+                    viewModel.triggerManualSync { msg ->
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(msg)
+                        }
+                    }
                 }
             )
             1 -> GuardianLokasiScreen(
@@ -215,7 +223,8 @@ private fun GuardianHomeContent(
     onHelpRequested: () -> Unit,
     onOpenLocationTab: () -> Unit,
     onQuickAction: (String) -> Unit,
-    onHistoryItemClick: (ActivityItem) -> Unit
+    onHistoryItemClick: (ActivityItem) -> Unit,
+    onRefreshSync: () -> Unit = {}
 ) {
     val colors = KetukTheme.colors
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -309,6 +318,99 @@ private fun GuardianHomeContent(
         }
 
         Spacer(modifier = Modifier.height(18.dp))
+
+        if (!isDemo && !uiState.isLoading && !uiState.hasAssignedElder) {
+            FadeSlideIn(delayMillis = 80) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
+                    border = BorderStroke(1.dp, colors.cardBorder),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Surface(
+                            modifier = Modifier.size(56.dp),
+                            shape = CircleShape,
+                            color = Terakota.copy(alpha = 0.14f)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shield,
+                                    contentDescription = null,
+                                    tint = Terakota,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Text(
+                            text = "Menunggu Penugasan dari Wali",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Text(
+                            text = "Akun Penjaga Anda belum ditautkan ke profil Oma/Opa. Berikan email akun berikut kepada Wali agar dimasukkan di menu Pilih Penjaga:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                            lineHeight = 18.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Terakota.copy(alpha = 0.10f),
+                            border = BorderStroke(1.dp, Terakota.copy(alpha = 0.30f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = uiState.guardianEmail,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Terakota,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        Button(
+                            onClick = onRefreshSync,
+                            enabled = !uiState.isSubmitting,
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = Terakota),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                tint = colors.onAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (uiState.isSubmitting) "Menyegarkan..." else "Segarkan Data",
+                                color = colors.onAccent,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+            return
+        }
 
         // 2. Banner Komposit Interaktif: "Tolong ketuk pintu <elder>" + 2 Tombol
         FadeSlideIn(delayMillis = 80) {
