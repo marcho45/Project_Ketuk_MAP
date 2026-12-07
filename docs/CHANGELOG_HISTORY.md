@@ -1,3 +1,32 @@
+### [2026-12-07 09:08] Fix `encodeDefaults = true` Supabase, Avatar/Ilustrasi Dinamis Opa vs Oma, & Perbaikan Chip `Darurat` (`FlowRow`)
+- Alasan/permintaan: Memperbaiki bug `last_status` nyangkut di `"L3"` saat `upsert` ke Supabase, memasang aset avatar & ilustrasi Mode Pasif dinamis untuk Opa vs Oma pada flavor `full`, serta merapikan chip `"Darurat"` yang terpotong 2 baris pada dialog Tambah Catatan Aktivitas di `RiwayatScreen.kt` (tanpa merusak flavor `demo`).
+- File diubah:
+  * `app/src/main/java/com/chat/ketukprojectmap/data/remote/SupabaseProvider.kt`: Mengonfigurasi `defaultSerializer = KotlinXSerializer(Json { encodeDefaults = true; ignoreUnknownKeys = true })` agar nilai default DTO (`lastStatus = "NORMAL"`, `callName = "Oma"`, `batteryLevel = 100`, `isDeleted = false`, `isRead = false`, `isActive = true`) selalu dikirim saat `upsert` ke Supabase.
+  * Baru: `app/src/main/res/drawable-nodpi/opa_avatar.png` & `app/src/main/res/drawable-nodpi/opa_passive.png` (965×1024 PNG dengan latar hitam dihapus menjadi transparan).
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/ui/components/ElderAvatarHelper.kt` (`elderAvatarDrawable(callName)` & `elderPassiveDrawable(callName)`).
+  * `HomeScreen.kt`, `ProfileScreen.kt`, `LokasiScreen.kt`, `DetailAlertScreen.kt`, `OmaScreens.kt`, `GuardianLokasiScreen.kt`, & `GuardianProfileScreen.kt`: Menggunakan `elderAvatarDrawable` / `elderPassiveDrawable` secara dinamis pada flavor `full`.
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/riwayat/RiwayatScreen.kt`: Mengganti `Row` 3 chip pada dialog `"Tambah Catatan Aktivitas"` menjadi `FlowRow` (`spacedBy(8.dp)`) serta menambahkan `maxLines = 1` dan `softWrap = false` pada `FilterChip`.
+  * `docs/ASSETS.md` & `docs/CHANGELOG_HISTORY.md`: Pencatatan aset baru dan riwayat perubahan.
+- Dampak ke layar/fitur/rubrik:
+  * Perubahan status dari `"L3"` kembali ke `"NORMAL"` langsung ter-update di Supabase dan seluruh perangkat.
+  * Tampilan avatar & ilustrasi Mode Pasif kini otomatis menyesuaikan Opa atau Oma pada seluruh layar flavor `full`, serta chip `"Darurat"` tidak lagi terpotong.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin testFullDebugUnitTest assembleFullRelease`: **BUILD SUCCESSFUL in 3m 8s** (0 errors, 0 warnings; 14/14 unit test PASS; `lintVitalFullRelease` PASS; `app-full-release.apk` terbaru terbentuk).
+
+---
+
+### [2026-12-07 08:18] Validasi Wajib Email Akun Penjaga & Build APK `fullRelease` Terbaru
+- Alasan/permintaan: Mengubah input email pada dialog Tambah/Edit Penjaga (`PilihPenjagaScreen`) menjadi wajib dengan validasi format email (`Patterns.EMAIL_ADDRESS`) & nomor HP valid agar tautan otomatis ke akun Penjaga lintas-perangkat selalu terjamin, lalu membangun ulang APK `fullRelease` (khusus flavor `full`, tanpa merusak flavor `demo`).
+- File diubah:
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/walisetup/WaliSetupScreens.kt`: Mengubah label `"Email Akun Penjaga (opsional)"` menjadi `"Email Akun Penjaga"`, menambahkan `isError` & pesan error merah (`"Format email tidak valid"` dan `"Nomor HP minimal 9 digit"`), serta mengaktifkan tombol `"Tambah"` / `"Simpan"` hanya jika nama, nomor HP (9–15 digit), email (`Patterns.EMAIL_ADDRESS`), dan jarak valid.
+  * `docs/CHANGELOG_HISTORY.md`: Pencatatan perubahan.
+- Dampak ke layar/fitur/rubrik:
+  * Mencegah Wali menambahkan Penjaga tanpa email yang valid sehingga auto-link `guardians.user_id` lintas-perangkat di Supabase selalu berjalan lancar.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin testFullDebugUnitTest assembleFullRelease`: **BUILD SUCCESSFUL in 3m 36s** (0 errors, 0 warnings; 14/14 unit test PASS; `lintVitalFullRelease` PASS; APK `app-full-release.apk` terbaru terbentuk).
+
+---
+
 ### [2026-12-07 07:37] Penyempurnaan UX Akhir: Banner Ketuk Pintu Penjaga Berbasis L3 & Runtime Permission `POST_NOTIFICATIONS` Wali/Penjaga
 - Alasan/permintaan: Menyempurnakan perilaku banner ketuk pintu Penjaga agar hanya menampilkan tombol aksi saat eskalasi `L3` aktif (`IDLE`) dan tombol tunggal `"Tandai <Oma/Opa> Sudah Aman"` saat `HELP_REQUESTED`, memastikan auto-sync baterai Oma tiap 15 detik, serta meminta izin runtime `POST_NOTIFICATIONS` pada Android 13+ di layar Wali & Penjaga (khusus flavor `full`, tanpa merusak flavor `demo`).
 - File diubah:

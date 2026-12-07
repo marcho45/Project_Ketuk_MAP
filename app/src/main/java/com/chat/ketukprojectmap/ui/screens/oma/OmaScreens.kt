@@ -70,6 +70,7 @@ import com.chat.ketukprojectmap.ui.components.KetukButton
 import com.chat.ketukprojectmap.ui.components.KetukDarkModeCard
 import com.chat.ketukprojectmap.ui.components.KetukLogoutButton
 import com.chat.ketukprojectmap.ui.components.SyncStatusBadge
+import com.chat.ketukprojectmap.ui.components.elderPassiveDrawable
 import com.chat.ketukprojectmap.ui.screens.profile.ProfileViewModel
 import com.chat.ketukprojectmap.ui.theme.*
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
@@ -1708,7 +1709,7 @@ fun OmaPassiveScreen(
                             .background(Terakota.copy(alpha = 0.06f))
                     )
                     Image(
-                        painter = painterResource(R.drawable.oma_ungu),
+                        painter = painterResource(elderPassiveDrawable(sapaanOma)),
                         contentDescription = "Ilustrasi $sapaanOma",
                         modifier = Modifier.size(210.dp),
                         contentScale = ContentScale.Fit

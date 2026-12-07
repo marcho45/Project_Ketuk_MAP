@@ -48,6 +48,7 @@ import com.chat.ketukprojectmap.data.nativehelper.NativeIntentHelper
 import com.chat.ketukprojectmap.ui.components.FadeSlideIn
 import com.chat.ketukprojectmap.ui.components.KetukOsmMap
 import com.chat.ketukprojectmap.ui.components.SyncStatusBadge
+import com.chat.ketukprojectmap.ui.components.elderAvatarDrawable
 import com.chat.ketukprojectmap.ui.components.rememberKetukOsmMapController
 import com.chat.ketukprojectmap.ui.theme.KetukTheme
 import com.chat.ketukprojectmap.ui.theme.Terakota
@@ -156,7 +157,9 @@ fun GuardianLokasiScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Image(
-                        painter = painterResource(R.drawable.oma_avatar),
+                        painter = painterResource(
+                            elderAvatarDrawable(if (isDemo) "Oma" else uiState.elderCallName)
+                        ),
                         contentDescription = elderName,
                         modifier = Modifier
                             .size(54.dp)

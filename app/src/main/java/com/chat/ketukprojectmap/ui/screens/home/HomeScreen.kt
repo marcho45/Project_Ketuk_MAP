@@ -50,6 +50,7 @@ import com.chat.ketukprojectmap.ui.components.ForegroundAutoSyncEffect
 import com.chat.ketukprojectmap.ui.components.KetukButton
 import com.chat.ketukprojectmap.ui.components.RequestNotificationPermissionIfNeeded
 import com.chat.ketukprojectmap.ui.components.SyncStatusBadge
+import com.chat.ketukprojectmap.ui.components.elderAvatarDrawable
 import com.chat.ketukprojectmap.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -283,7 +284,8 @@ fun HomeContent(
             ElderCard(
                 elderName = homeData.elderName,
                 elderActivity = homeData.elderActivity,
-                elderStatus = homeData.elderStatus
+                elderStatus = homeData.elderStatus,
+                elderCallName = elderCallName
             )
         }
 
@@ -395,7 +397,8 @@ fun HeaderSection(
 fun ElderCard(
     elderName: String,
     elderActivity: String,
-    elderStatus: String
+    elderStatus: String,
+    elderCallName: String = "Oma"
 ) {
     val colors = KetukTheme.colors
     Card(
@@ -412,7 +415,7 @@ fun ElderCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Image(
-                painter = painterResource(R.drawable.oma_avatar),
+                painter = painterResource(elderAvatarDrawable(elderCallName)),
                 contentDescription = null,
                 modifier = Modifier
                     .size(72.dp)

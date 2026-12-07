@@ -1946,6 +1946,14 @@ fun PilihPenjagaScreen(
     if (!isDemo && showGuardianDialog) {
         val currentEdit = editingGuardian
         val distanceInt = dialogDistance.toIntOrNull()
+        val phoneDigits = dialogPhone.filter { it.isDigit() }
+        val isPhoneValid = phoneDigits.length in 9..15
+        val showPhoneError = dialogPhone.isNotEmpty() && !isPhoneValid
+        val trimmedEmail = dialogEmail.trim()
+        val isEmailValid = trimmedEmail.isNotEmpty() &&
+            android.util.Patterns.EMAIL_ADDRESS.matcher(trimmedEmail).matches()
+        val showEmailError = trimmedEmail.isNotEmpty() && !isEmailValid
+
         AlertDialog(
             onDismissRequest = { showGuardianDialog = false },
             containerColor = colors.cardSurface,
@@ -1969,6 +1977,15 @@ fun PilihPenjagaScreen(
                         value = dialogPhone,
                         onValueChange = { dialogPhone = it.filter { ch -> ch.isDigit() || ch == '+' }.take(15) },
                         label = { Text("Nomor HP") },
+                        isError = showPhoneError,
+                        supportingText = if (showPhoneError) {
+                            {
+                                Text(
+                                    text = "Nomor HP minimal 9 digit",
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        } else null,
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         modifier = Modifier.fillMaxWidth()
@@ -1976,9 +1993,19 @@ fun PilihPenjagaScreen(
                     OutlinedTextField(
                         value = dialogEmail,
                         onValueChange = { dialogEmail = it.trim().take(100) },
-                        label = { Text("Email Akun Penjaga (opsional)") },
+                        label = { Text("Email Akun Penjaga") },
                         placeholder = { Text("contoh@email.com") },
-                        supportingText = { Text("Untuk tautan otomatis ke akun Penjaga") },
+                        isError = showEmailError,
+                        supportingText = {
+                            Text(
+                                text = if (showEmailError) {
+                                    "Format email tidak valid"
+                                } else {
+                                    "Wajib diisi untuk tautan otomatis ke akun Penjaga"
+                                },
+                                color = if (showEmailError) MaterialTheme.colorScheme.error else colors.textSecondary
+                            )
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         modifier = Modifier.fillMaxWidth()
@@ -1995,16 +2022,15 @@ fun PilihPenjagaScreen(
             },
             confirmButton = {
                 TextButton(
-                    enabled = dialogName.isNotBlank() && distanceInt != null,
+                    enabled = dialogName.isNotBlank() && isPhoneValid && isEmailValid && distanceInt != null,
                     onClick = {
                         val meters = distanceInt ?: 150
-                        val optEmail = dialogEmail.trim().ifBlank { null }
                         if (currentEdit == null) {
-                            setupViewModel.addGuardian(dialogName, dialogPhone, meters, optEmail) { msg ->
+                            setupViewModel.addGuardian(dialogName, dialogPhone, meters, trimmedEmail) { msg ->
                                 scope.launch { snackbarHostState.showSnackbar(msg) }
                             }
                         } else {
-                            setupViewModel.updateGuardian(currentEdit, dialogName, dialogPhone, meters, optEmail) { msg ->
+                            setupViewModel.updateGuardian(currentEdit, dialogName, dialogPhone, meters, trimmedEmail) { msg ->
                                 scope.launch { snackbarHostState.showSnackbar(msg) }
                             }
                         }

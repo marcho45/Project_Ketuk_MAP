@@ -58,6 +58,7 @@ import com.chat.ketukprojectmap.data.nativehelper.NativeIntentHelper
 import com.chat.ketukprojectmap.ui.components.FadeSlideIn
 import com.chat.ketukprojectmap.ui.components.KetukOsmMap
 import com.chat.ketukprojectmap.ui.components.SyncStatusBadge
+import com.chat.ketukprojectmap.ui.components.elderAvatarDrawable
 import com.chat.ketukprojectmap.ui.components.rememberKetukOsmMapController
 import com.chat.ketukprojectmap.ui.theme.*
 import kotlinx.coroutines.delay
@@ -424,7 +425,7 @@ fun LokasiBottomSheet(
                     .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                ElderInfoCard(lokasiData)
+                ElderInfoCard(lokasiData = lokasiData, elderCallName = elderCallName)
 
                 AnimatedVisibility(
                     visible = expanded,
@@ -502,7 +503,10 @@ private fun SheetHandle(
 }
 
 @Composable
-fun ElderInfoCard(lokasiData: LokasiData) {
+fun ElderInfoCard(
+    lokasiData: LokasiData,
+    elderCallName: String = "Oma"
+) {
     val colors = KetukTheme.colors
     val isAlertStatus = lokasiData.status.contains("Darurat", ignoreCase = true) ||
         lokasiData.status.contains("Perhatian", ignoreCase = true)
@@ -523,7 +527,7 @@ fun ElderInfoCard(lokasiData: LokasiData) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Image(
-                painter = painterResource(R.drawable.oma_avatar),
+                painter = painterResource(elderAvatarDrawable(elderCallName)),
                 contentDescription = lokasiData.elderName,
                 modifier = Modifier
                     .size(72.dp)

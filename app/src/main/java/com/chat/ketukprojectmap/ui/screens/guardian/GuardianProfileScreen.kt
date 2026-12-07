@@ -33,6 +33,7 @@ import com.chat.ketukprojectmap.ui.components.FadeSlideIn
 import com.chat.ketukprojectmap.ui.components.KetukDarkModeCard
 import com.chat.ketukprojectmap.ui.components.KetukLogoutButton
 import com.chat.ketukprojectmap.ui.components.SyncStatusBadge
+import com.chat.ketukprojectmap.ui.components.elderAvatarDrawable
 import com.chat.ketukprojectmap.ui.screens.profile.ProfileViewModel
 import com.chat.ketukprojectmap.ui.theme.KetukTheme
 import com.chat.ketukprojectmap.ui.theme.Terakota
@@ -316,7 +317,9 @@ fun GuardianProfileScreen(
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Image(
-                                painter = painterResource(R.drawable.oma_avatar),
+                                painter = painterResource(
+                                    elderAvatarDrawable(if (isDemo) "Oma" else uiState.elderCallName)
+                                ),
                                 contentDescription = elderDisplayName,
                                 modifier = Modifier
                                     .size(54.dp)

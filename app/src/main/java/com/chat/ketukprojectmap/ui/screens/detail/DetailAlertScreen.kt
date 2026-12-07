@@ -35,6 +35,7 @@ import com.chat.ketukprojectmap.data.dummy.DummyData
 import com.chat.ketukprojectmap.data.dummy.EscalationLevel
 import com.chat.ketukprojectmap.data.nativehelper.NativeIntentHelper
 import com.chat.ketukprojectmap.ui.components.FadeSlideIn
+import com.chat.ketukprojectmap.ui.components.elderAvatarDrawable
 import com.chat.ketukprojectmap.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -298,7 +299,9 @@ fun DetailAlertScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Image(
-                                painter = painterResource(R.drawable.oma_avatar),
+                                painter = painterResource(
+                                    elderAvatarDrawable(if (isDemo) "Oma" else uiState.elderCallName)
+                                ),
                                 contentDescription = elderNickname,
                                 modifier = Modifier
                                     .size(52.dp)
