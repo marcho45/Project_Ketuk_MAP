@@ -10,9 +10,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.*
@@ -22,16 +22,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chat.ketukprojectmap.R
 import com.chat.ketukprojectmap.data.dummy.DummyData
 import com.chat.ketukprojectmap.data.dummy.EscalationLevel
+import com.chat.ketukprojectmap.data.nativehelper.NativeIntentHelper
 import com.chat.ketukprojectmap.ui.components.FadeSlideIn
+import com.chat.ketukprojectmap.ui.components.elderAvatarDrawable
 import com.chat.ketukprojectmap.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -40,18 +44,40 @@ import kotlinx.coroutines.launch
 @Composable
 fun DetailAlertScreen(
     itemId: String,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    viewModel: DetailAlertViewModel = viewModel()
 ) {
+    val isDemo = com.chat.ketukprojectmap.BuildConfig.DEMO_MODE
+    val uiState by viewModel.uiState.collectAsState()
     val colors = KetukTheme.colors
-    val item = remember(itemId) { DummyData.findActivityById(itemId) }
-    val elder = DummyData.defaultElder
-    val guardian = DummyData.primaryGuardian
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    var currentStatusText by rememberSaveable(itemId) {
+    LaunchedEffect(itemId) {
+        viewModel.bindItemId(itemId)
+    }
+
+    LaunchedEffect(uiState.errorMessage) {
+        val err = uiState.errorMessage
+        if (!isDemo && !err.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(err)
+            viewModel.clearError()
+        }
+    }
+
+    val item = if (isDemo) remember(itemId) { DummyData.findActivityById(itemId) } else uiState.item
+    val elderNickname = if (isDemo) DummyData.defaultElder.nickname else uiState.elderDisplayName
+    val elderFullName = if (isDemo) DummyData.defaultElder.fullName else uiState.elderFullName
+    val elderAge = if (isDemo) DummyData.defaultElder.age else uiState.elderAge
+    val elderAddress = if (isDemo) DummyData.defaultElder.address else uiState.elderAddress
+    val guardianName = if (isDemo) DummyData.primaryGuardian.name else uiState.guardianName
+    val guardianDistance = if (isDemo) DummyData.primaryGuardian.distanceText else uiState.guardianDistance
+
+    var demoStatusText by rememberSaveable(itemId) {
         mutableStateOf(item?.status ?: "Tidak diketahui")
     }
+    val currentStatusText = if (isDemo) demoStatusText else (item?.status ?: "Tidak diketahui")
 
     Scaffold(
         containerColor = colors.screenBackground,
@@ -81,7 +107,16 @@ fun DetailAlertScreen(
             )
         }
     ) { paddingValues ->
-        if (item == null) {
+        if (!isDemo && uiState.isLoading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(color = Terakota)
+            }
+        } else if (item == null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -264,8 +299,10 @@ fun DetailAlertScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Image(
-                                painter = painterResource(R.drawable.oma_avatar),
-                                contentDescription = elder.nickname,
+                                painter = painterResource(
+                                    elderAvatarDrawable(if (isDemo) "Oma" else uiState.elderCallName)
+                                ),
+                                contentDescription = elderNickname,
                                 modifier = Modifier
                                     .size(52.dp)
                                     .clip(CircleShape),
@@ -274,13 +311,13 @@ fun DetailAlertScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${elder.nickname} (${elder.fullName})",
+                                    text = "$elderNickname ($elderFullName)",
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = colors.textPrimary
                                 )
                                 Text(
-                                    text = "${elder.age} tahun \u2022 ${elder.address}",
+                                    text = if (elderAge > 0) "$elderAge tahun \u2022 $elderAddress" else elderAddress,
                                     fontSize = 12.sp,
                                     color = colors.textPrimary.copy(alpha = 0.7f)
                                 )
@@ -304,10 +341,28 @@ fun DetailAlertScreen(
                         // Tombol Aksi 1: Telepon Oma
                         Button(
                             onClick = {
-                                scope.launch {
-                                    snackbarHostState.showSnackbar(
-                                        "Simulasi Mockup: Menelepon ${elder.nickname} (${elder.fullName})..."
-                                    )
+                                if (isDemo) {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            "Simulasi Mockup: Menelepon $elderNickname ($elderFullName)..."
+                                        )
+                                    }
+                                } else {
+                                    val phone = uiState.guardianPhone
+                                    if (phone.isBlank()) {
+                                        scope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar("Nomor telepon kontak belum diisi.")
+                                        }
+                                    } else {
+                                        val opened = NativeIntentHelper.openPhoneDialer(context, phone)
+                                        if (!opened) {
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar("Gagal membuka aplikasi telepon.")
+                                            }
+                                        }
+                                    }
                                 }
                             },
                             modifier = Modifier
@@ -324,7 +379,7 @@ fun DetailAlertScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Telepon Oma",
+                                text = "Telepon ${if (isDemo) "Oma" else uiState.elderCallName}",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.onAccent
@@ -336,13 +391,20 @@ fun DetailAlertScreen(
                         // Tombol Aksi 2: Konfirmasi Oma Aman
                         Button(
                             onClick = {
-                                currentStatusText = "Aman - Dikonfirmasi oleh Wali"
-                                scope.launch {
-                                    snackbarHostState.showSnackbar(
-                                        "Simulasi Mockup: Kondisi ${elder.nickname} telah dikonfirmasi aman"
-                                    )
+                                if (isDemo) {
+                                    demoStatusText = "Aman - Dikonfirmasi oleh Wali"
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            "Simulasi Mockup: Kondisi $elderNickname telah dikonfirmasi aman"
+                                        )
+                                    }
+                                } else {
+                                    viewModel.confirmElderSafe { msg ->
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                    }
                                 }
                             },
+                            enabled = isDemo || !uiState.isUpdating,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp),
@@ -357,7 +419,7 @@ fun DetailAlertScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Konfirmasi Oma Aman",
+                                text = "Konfirmasi ${if (isDemo) "Oma" else uiState.elderCallName} Aman",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.onAccent
@@ -369,13 +431,20 @@ fun DetailAlertScreen(
                         // Tombol Aksi 3: Minta Penjaga Mengecek
                         OutlinedButton(
                             onClick = {
-                                currentStatusText = "Menunggu Penjaga (${guardian.name}) mengecek"
-                                scope.launch {
-                                    snackbarHostState.showSnackbar(
-                                        "Simulasi Mockup: Permintaan ketuk pintu dikirim ke ${guardian.name} (${guardian.distanceText})"
-                                    )
+                                if (isDemo) {
+                                    demoStatusText = "Menunggu Penjaga ($guardianName) mengecek"
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            "Simulasi Mockup: Permintaan ketuk pintu dikirim ke $guardianName ($guardianDistance)"
+                                        )
+                                    }
+                                } else {
+                                    viewModel.requestGuardianCheck { msg ->
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                    }
                                 }
                             },
+                            enabled = isDemo || !uiState.isUpdating,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp),
@@ -387,7 +456,7 @@ fun DetailAlertScreen(
                             )
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.DirectionsWalk,
+                                imageVector = Icons.AutoMirrored.Rounded.DirectionsWalk,
                                 contentDescription = null,
                                 tint = Terakota,
                                 modifier = Modifier.size(18.dp)

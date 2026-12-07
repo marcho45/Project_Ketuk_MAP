@@ -1,7 +1,23 @@
 package com.chat.ketukprojectmap.ui.screens.oma
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview as CameraXPreview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -33,23 +49,38 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chat.ketukprojectmap.R
 import com.chat.ketukprojectmap.data.dummy.DummyData
 import com.chat.ketukprojectmap.ui.components.FadeSlideIn
+import com.chat.ketukprojectmap.ui.components.ForegroundAutoSyncEffect
 import com.chat.ketukprojectmap.ui.components.KetukButton
 import com.chat.ketukprojectmap.ui.components.KetukDarkModeCard
 import com.chat.ketukprojectmap.ui.components.KetukLogoutButton
+import com.chat.ketukprojectmap.ui.components.SyncStatusBadge
+import com.chat.ketukprojectmap.ui.components.elderPassiveDrawable
 import com.chat.ketukprojectmap.ui.screens.profile.ProfileViewModel
 import com.chat.ketukprojectmap.ui.theme.*
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 // ======================================================================
 // 1. SCREEN M4: PINDAI QR (03. Initial Phase oma.png)
@@ -58,13 +89,78 @@ import kotlinx.coroutines.launch
 @Composable
 fun ScanQrScreen(
     onNavigateBack: () -> Unit,
-    onScanSuccess: () -> Unit
+    onScanSuccess: () -> Unit,
+    omaViewModel: OmaViewModel = viewModel()
 ) {
+    val isDemo = com.chat.ketukprojectmap.BuildConfig.DEMO_MODE
+    val pairingState by omaViewModel.pairingState.collectAsState()
     val colors = KetukTheme.colors
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
     var isFlashOn by rememberSaveable { mutableStateOf(false) }
     var isSimulatingLoading by rememberSaveable { mutableStateOf(false) }
+
+    // State khusus mode full (CameraX + Runtime Permission + Input Kode Manual)
+    var hasCameraPermission by remember {
+        mutableStateOf(
+            isDemo || ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.CAMERA
+            ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var hasRequestedPermission by rememberSaveable { mutableStateOf(false) }
+    var showManualCodeDialog by rememberSaveable { mutableStateOf(false) }
+    var manualCodeInput by rememberSaveable { mutableStateOf("") }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    val scanLocked = remember { AtomicBoolean(false) }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasRequestedPermission = true
+        hasCameraPermission = granted
+    }
+
+    // Perbarui status izin saat kembali dari halaman Pengaturan sistem Android
+    DisposableEffect(lifecycleOwner, isDemo) {
+        if (isDemo) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    hasCameraPermission = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.CAMERA
+                    ) == PackageManager.PERMISSION_GRANTED
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
+        }
+    }
+
+    // Jika error muncul saat klaim kode, buka kembali kunci scan agar Oma bisa memindai ulang
+    LaunchedEffect(pairingState.errorMessage, pairingState.isClaiming) {
+        if (!isDemo && !pairingState.isClaiming && pairingState.errorMessage != null) {
+            scanLocked.set(false)
+        }
+    }
+
+    // Sinkronkan toggle Flash ke CameraX torch secara aman
+    LaunchedEffect(isFlashOn, boundCamera) {
+        if (!isDemo) {
+            val cam = boundCamera
+            if (cam != null && cam.cameraInfo.hasFlashUnit()) {
+                cam.cameraControl.enableTorch(isFlashOn)
+            }
+        }
+    }
 
     // Animasi garis pemindai laser naik dan turun
     val infiniteTransition = rememberInfiniteTransition(label = "scan_laser")
@@ -78,7 +174,9 @@ fun ScanQrScreen(
         label = "laser_pos"
     )
 
-    BackHandler(enabled = isSimulatingLoading) {
+    val isLoadingOverlayVisible = if (isDemo) isSimulatingLoading else pairingState.isClaiming
+
+    BackHandler(enabled = isLoadingOverlayVisible) {
         // no-op: abaikan back selama loading pairing
     }
 
@@ -122,79 +220,199 @@ fun ScanQrScreen(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
-                // Viewport Mockup Kamera Statis
+                // Viewport Kamera (Mockup di `demo`, Live CameraX + ML Kit / Permission Card di `full`)
                 FadeSlideIn(delayMillis = 80) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(380.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(colors.scannerViewport),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        // Tampilan Kartu QR Mockup di tengah bidikan kamera
-                        Card(
+                    if (isDemo) {
+                        Box(
                             modifier = Modifier
-                                .size(240.dp)
-                                .padding(16.dp),
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = colors.qrSurface),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+                                .fillMaxWidth()
+                                .height(380.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(colors.scannerViewport),
+                            contentAlignment = Alignment.Center
                         ) {
+                            // Tampilan Kartu QR Mockup di tengah bidikan kamera
+                            Card(
+                                modifier = Modifier
+                                    .size(240.dp)
+                                    .padding(16.dp),
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = colors.qrSurface),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Image(
+                                        painter = painterResource(R.drawable.qr_pairing),
+                                        contentDescription = "QR Code Wali",
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Fit
+                                    )
+                                }
+                            }
+
+                            ScanCornerReticle(modifier = Modifier.size(230.dp))
+
                             Box(
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(12.dp),
-                                contentAlignment = Alignment.Center
+                                    .fillMaxWidth(0.65f)
+                                    .height(3.dp)
+                                    .align(Alignment.TopCenter)
+                                    .offset(y = (90.dp + (laserPosition * 190).dp))
+                                    .background(Terakota)
+                            )
+
+                            IconButton(
+                                onClick = {
+                                    isFlashOn = !isFlashOn
+                                    scope.launch {
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        snackbarHostState.showSnackbar(
+                                            "Simulasi Mockup: Flash kamera ${if (isFlashOn) "diaktifkan" else "dimatikan"}"
+                                        )
+                                    }
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(16.dp)
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.overlayScrim)
                             ) {
-                                Image(
-                                    painter = painterResource(R.drawable.qr_pairing),
-                                    contentDescription = "QR Code Wali",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Fit
+                                Icon(
+                                    imageVector = if (isFlashOn) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
+                                    contentDescription = "Flash Kamera",
+                                    tint = if (isFlashOn) colors.accentAmber else colors.onAccent,
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
-
-                        // Bingkai Reticle Sudut Kamera (White scan reticles)
-                        ScanCornerReticle(
-                            modifier = Modifier.size(230.dp)
-                        )
-
-                        // Garis Laser Animasi
+                    } else if (hasCameraPermission) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(0.65f)
-                                .height(3.dp)
-                                .align(Alignment.TopCenter)
-                                .offset(y = (90.dp + (laserPosition * 190).dp))
-                                .background(Terakota)
-                        )
-
-                        // Tombol Kontrol Flash Mockup di pojok kanan atas viewfinder
-                        IconButton(
-                            onClick = {
-                                isFlashOn = !isFlashOn
-                                scope.launch {
-                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                    snackbarHostState.showSnackbar(
-                                        "Simulasi Mockup: Flash kamera ${if (isFlashOn) "diaktifkan" else "dimatikan"}"
+                                .fillMaxWidth()
+                                .height(380.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(colors.scannerViewport),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CameraXQrPreview(
+                                modifier = Modifier.fillMaxSize(),
+                                scanLocked = scanLocked,
+                                onCameraBound = { cam -> boundCamera = cam },
+                                onQrCodeDetected = { rawPayload ->
+                                    omaViewModel.claimPairingCode(
+                                        rawQrOrCode = rawPayload,
+                                        onSuccess = onScanSuccess
                                     )
+                                },
+                                onCameraError = { errMsg ->
+                                    scope.launch {
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        snackbarHostState.showSnackbar(errMsg)
+                                    }
                                 }
+                            )
+
+                            ScanCornerReticle(modifier = Modifier.size(230.dp))
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.65f)
+                                    .height(3.dp)
+                                    .align(Alignment.TopCenter)
+                                    .offset(y = (90.dp + (laserPosition * 190).dp))
+                                    .background(Terakota)
+                            )
+
+                            IconButton(
+                                onClick = {
+                                    val cam = boundCamera
+                                    if (cam == null || !cam.cameraInfo.hasFlashUnit()) {
+                                        scope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar("Perangkat ini tidak memiliki lampu flash")
+                                        }
+                                    } else {
+                                        isFlashOn = !isFlashOn
+                                    }
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(16.dp)
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.overlayScrim)
+                            ) {
+                                Icon(
+                                    imageVector = if (isFlashOn) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
+                                    contentDescription = "Flash Kamera",
+                                    tint = if (isFlashOn) colors.accentAmber else colors.onAccent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        CameraPermissionCard(
+                            wasDenied = hasRequestedPermission,
+                            onRequestPermission = {
+                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                             },
+                            onOpenSettings = {
+                                val settingsIntent = Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null)
+                                ).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                runCatching { context.startActivity(settingsIntent) }
+                            }
+                        )
+                    }
+                }
+
+                if (!isDemo && !pairingState.errorMessage.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f)
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                    ) {
+                        Row(
                             modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(16.dp)
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(colors.overlayScrim)
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = if (isFlashOn) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
-                                contentDescription = "Flash Kamera",
-                                tint = if (isFlashOn) colors.accentAmber else colors.onAccent,
-                                modifier = Modifier.size(22.dp)
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(20.dp)
                             )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = pairingState.errorMessage.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = {
+                                    omaViewModel.clearPairingError()
+                                    scanLocked.set(false)
+                                }
+                            ) {
+                                Text("Ulangi", color = Terakota, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
                         }
                     }
                 }
@@ -251,32 +469,411 @@ fun ScanQrScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
-                // Tombol Bantuan Simulasi Scan
-                FadeSlideIn(delayMillis = 240) {
-                    KetukButton(
-                        text = "Simulasikan Pindai",
-                        onClick = {
-                            scope.launch {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                snackbarHostState.showSnackbar("Simulasi Mockup: QR code terdeteksi!")
-                            }
-                            isSimulatingLoading = true
-                        },
+                if (isDemo) {
+                    // Tombol Bantuan Simulasi Scan (khusus flavor demo)
+                    FadeSlideIn(delayMillis = 240) {
+                        KetukButton(
+                            text = "Simulasikan Pindai",
+                            onClick = {
+                                scope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    snackbarHostState.showSnackbar("Simulasi Mockup: QR code terdeteksi!")
+                                }
+                                isSimulatingLoading = true
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                } else {
+                    // Fallback Input Kode Pairing Manual (emulator / perangkat tanpa kamera)
+                    FadeSlideIn(delayMillis = 240) {
+                        OutlinedButton(
+                            onClick = {
+                                omaViewModel.clearPairingError()
+                                manualCodeInput = ""
+                                showManualCodeDialog = true
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.2.dp, Terakota),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = colors.cardSurface,
+                                contentColor = Terakota
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Keyboard,
+                                contentDescription = null,
+                                tint = Terakota,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Masukkan Kode Pairing Manual",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Terakota
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
+            // Transisi Halus Menuju Loading Pairing
+            AnimatedVisibility(
+                visible = isLoadingOverlayVisible,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                if (isDemo) {
+                    LoadingPairingOmaContent(
+                        onPairingComplete = onScanSuccess
+                    )
+                } else {
+                    LoadingPairingOmaOverlay()
+                }
+            }
+        }
+    }
+
+    if (!isDemo && showManualCodeDialog) {
+        AlertDialog(
+            onDismissRequest = { showManualCodeDialog = false },
+            containerColor = colors.cardSurface,
+            title = {
+                Text(
+                    text = "Masukkan Kode Pairing",
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Ketik kode pairing yang tampil di HP Wali (contoh: KETUK-ABC123).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary
+                    )
+                    OutlinedTextField(
+                        value = manualCodeInput,
+                        onValueChange = { manualCodeInput = it.uppercase().take(20) },
+                        label = { Text("Kode Pairing") },
+                        placeholder = { Text("KETUK-XXXXXX") },
+                        singleLine = true,
                         modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = manualCodeInput.trim().length >= 6 && !pairingState.isClaiming,
+                    onClick = {
+                        showManualCodeDialog = false
+                        omaViewModel.claimPairingCode(
+                            rawQrOrCode = manualCodeInput,
+                            onSuccess = onScanSuccess
+                        )
+                    }
+                ) {
+                    Text("Hubungkan", color = Terakota, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showManualCodeDialog = false }) {
+                    Text("Batal", color = colors.textSecondary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun CameraPermissionCard(
+    wasDenied: Boolean,
+    onRequestPermission: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val colors = KetukTheme.colors
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 280.dp),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
+        border = BorderStroke(1.dp, colors.cardBorder),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = Terakota.copy(alpha = 0.14f),
+                modifier = Modifier.size(64.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (wasDenied) Icons.Rounded.NoPhotography else Icons.Rounded.CameraAlt,
+                        contentDescription = null,
+                        tint = Terakota,
+                        modifier = Modifier.size(32.dp)
                     )
                 }
             }
 
-            // Transisi Halus Menuju Loading Pairing (2 Detik)
-            AnimatedVisibility(
-                visible = isSimulatingLoading,
-                enter = fadeIn(),
-                exit = fadeOut()
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = if (wasDenied) "Izin Kamera Ditolak" else "Izin Kamera Diperlukan",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = if (wasDenied) {
+                    "Kamera tidak dapat dibuka karena izin ditolak. Anda dapat mengizinkan kamera lewat Pengaturan atau menggunakan tombol Kode Pairing Manual di bawah."
+                } else {
+                    "Ketuk memerlukan akses kamera agar Anda dapat memindai QR Code di HP Wali untuk menghubungkan perangkat."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                textAlign = TextAlign.Center,
+                lineHeight = 18.sp
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            KetukButton(
+                text = if (wasDenied) "Coba Lagi" else "Izinkan Kamera",
+                onClick = onRequestPermission,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (wasDenied) {
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, colors.divider)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = null,
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Buka Pengaturan",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalGetImage::class)
+@Composable
+private fun CameraXQrPreview(
+    modifier: Modifier = Modifier,
+    scanLocked: AtomicBoolean,
+    onCameraBound: (Camera?) -> Unit,
+    onQrCodeDetected: (String) -> Unit,
+    onCameraError: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val previewView = remember(context) {
+        PreviewView(context).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        }
+    }
+
+    val latestOnQrDetected by rememberUpdatedState(onQrCodeDetected)
+    val latestOnCameraBound by rememberUpdatedState(onCameraBound)
+    val latestOnCameraError by rememberUpdatedState(onCameraError)
+
+    DisposableEffect(lifecycleOwner, previewView) {
+        val cameraExecutor = Executors.newSingleThreadExecutor()
+        val scannerOptions = BarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .build()
+        val barcodeScanner = BarcodeScanning.getClient(scannerOptions)
+        val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+        val mainExecutor = ContextCompat.getMainExecutor(context)
+        var boundProvider: ProcessCameraProvider? = null
+        var activeCamera: Camera? = null
+
+        val listener = Runnable {
+            runCatching {
+                val cameraProvider = cameraProviderFuture.get()
+                boundProvider = cameraProvider
+
+                val preview = CameraXPreview.Builder().build().also {
+                    it.surfaceProvider = previewView.surfaceProvider
+                }
+
+                val imageAnalysis = ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
+
+                imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
+                    val mediaImage = imageProxy.image
+                    if (mediaImage == null || scanLocked.get()) {
+                        imageProxy.close()
+                        return@setAnalyzer
+                    }
+
+                    val inputImage = InputImage.fromMediaImage(
+                        mediaImage,
+                        imageProxy.imageInfo.rotationDegrees
+                    )
+                    barcodeScanner.process(inputImage)
+                        .addOnSuccessListener { barcodes ->
+                            val rawValue = barcodes
+                                .firstOrNull { !it.rawValue.isNullOrBlank() }
+                                ?.rawValue
+                            if (!rawValue.isNullOrBlank() && scanLocked.compareAndSet(false, true)) {
+                                mainExecutor.execute {
+                                    latestOnQrDetected(rawValue)
+                                }
+                            }
+                        }
+                        .addOnCompleteListener {
+                            imageProxy.close()
+                        }
+                }
+
+                cameraProvider.unbindAll()
+                val camera = cameraProvider.bindToLifecycle(
+                    lifecycleOwner,
+                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    preview,
+                    imageAnalysis
+                )
+                activeCamera = camera
+                latestOnCameraBound(camera)
+            }.onFailure {
+                latestOnCameraError("Gagal membuka kamera. Gunakan input kode pairing manual.")
+            }
+        }
+
+        cameraProviderFuture.addListener(listener, mainExecutor)
+
+        onDispose {
+            runCatching {
+                if (activeCamera?.cameraInfo?.hasFlashUnit() == true) {
+                    activeCamera?.cameraControl?.enableTorch(false)
+                }
+            }
+            runCatching { boundProvider?.unbindAll() }
+            runCatching { barcodeScanner.close() }
+            cameraExecutor.shutdown()
+            latestOnCameraBound(null)
+        }
+    }
+
+    AndroidView(
+        factory = { previewView },
+        modifier = modifier
+    )
+}
+
+/** Overlay loading pairing khusus mode `full` (berhenti mengikuti status klaim jaringan). */
+@Composable
+private fun LoadingPairingOmaOverlay() {
+    val colors = KetukTheme.colors
+    val infiniteTransition = rememberInfiniteTransition(label = "spinner_rotation_full")
+    val angle by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "spinner_angle_full"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.screenBackground),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(R.drawable.qr_pairing_blur),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.screenBackground.copy(alpha = 0.55f))
+        )
+
+        Card(
+            modifier = Modifier
+                .padding(horizontal = 40.dp)
+                .fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
+            border = BorderStroke(1.dp, colors.cardBorder),
+            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 36.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                LoadingPairingOmaContent(
-                    onPairingComplete = onScanSuccess
+                Image(
+                    painter = painterResource(R.drawable.ic_spinner),
+                    contentDescription = "Memuat Pairing",
+                    modifier = Modifier
+                        .size(64.dp)
+                        .rotate(angle)
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Text(
+                    text = "Menghubungkan Perangkat...",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = "Memverifikasi kode pairing & menyinkronkan data dari Wali...",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    textAlign = TextAlign.Center
                 )
             }
         }
@@ -438,12 +1035,104 @@ fun LoadingPairingOmaContent(
 @Composable
 fun OmaPermissionsScreen(
     onNavigateBack: () -> Unit,
-    onAgree: () -> Unit
+    onAgree: () -> Unit,
+    omaViewModel: OmaViewModel = viewModel()
 ) {
+    val isDemo = com.chat.ketukprojectmap.BuildConfig.DEMO_MODE
     val colors = KetukTheme.colors
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var isPrivacyChecked by rememberSaveable { mutableStateOf(true) }
+    var hasRequestedPermissions by rememberSaveable { mutableStateOf(false) }
+
+    val requiredPermissions = remember {
+        buildList {
+            add(Manifest.permission.CAMERA)
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(Manifest.permission.ACTIVITY_RECOGNITION)
+            }
+        }.toTypedArray()
+    }
+
+    fun checkGranted(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+    var cameraGranted by remember { mutableStateOf(isDemo || checkGranted(Manifest.permission.CAMERA)) }
+    var notifGranted by remember {
+        mutableStateOf(
+            isDemo || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                checkGranted(Manifest.permission.POST_NOTIFICATIONS)
+        )
+    }
+    var activityGranted by remember {
+        mutableStateOf(
+            isDemo || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                checkGranted(Manifest.permission.ACTIVITY_RECOGNITION)
+        )
+    }
+    var locationGranted by remember {
+        mutableStateOf(
+            isDemo || checkGranted(Manifest.permission.ACCESS_FINE_LOCATION) ||
+                checkGranted(Manifest.permission.ACCESS_COARSE_LOCATION)
+        )
+    }
+
+    fun refreshPermissionStates() {
+        if (isDemo) return
+        cameraGranted = checkGranted(Manifest.permission.CAMERA)
+        notifGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            checkGranted(Manifest.permission.POST_NOTIFICATIONS)
+        activityGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            checkGranted(Manifest.permission.ACTIVITY_RECOGNITION)
+        locationGranted = checkGranted(Manifest.permission.ACCESS_FINE_LOCATION) ||
+            checkGranted(Manifest.permission.ACCESS_COARSE_LOCATION)
+    }
+
+    val allPermissionsGranted = cameraGranted && notifGranted && activityGranted && locationGranted
+
+    val permissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        hasRequestedPermissions = true
+        refreshPermissionStates()
+        val nowAllGranted = checkGranted(Manifest.permission.CAMERA) &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || checkGranted(Manifest.permission.POST_NOTIFICATIONS)) &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || checkGranted(Manifest.permission.ACTIVITY_RECOGNITION)) &&
+            (checkGranted(Manifest.permission.ACCESS_FINE_LOCATION) || checkGranted(Manifest.permission.ACCESS_COARSE_LOCATION))
+
+        if (nowAllGranted) {
+            omaViewModel.startHeartbeat()
+            onAgree()
+        } else {
+            scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar("Sebagian izin belum aktif. Anda bisa mengaktifkannya di Pengaturan atau tetap lanjutkan.")
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, isDemo) {
+        if (isDemo) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    refreshPermissionStates()
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
+        }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -556,13 +1245,72 @@ fun OmaPermissionsScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        PermissionBulletItem("1. Kamera (untuk scan QR)", colors)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        PermissionBulletItem("2. Notifikasi (untuk peringatan)", colors)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        PermissionBulletItem("3. Sensor Gerak (untuk deteksi aktivitas)", colors)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        PermissionBulletItem("4. Lokasi (saat darurat)", colors)
+                        PermissionBulletItem(
+                            text = "1. Kamera (untuk scan QR)",
+                            colors = colors,
+                            isGranted = if (isDemo) null else cameraGranted
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        PermissionBulletItem(
+                            text = "2. Notifikasi (untuk peringatan)",
+                            colors = colors,
+                            isGranted = if (isDemo) null else notifGranted
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        PermissionBulletItem(
+                            text = "3. Sensor Gerak (untuk deteksi aktivitas)",
+                            colors = colors,
+                            isGranted = if (isDemo) null else activityGranted
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        PermissionBulletItem(
+                            text = "4. Lokasi (saat darurat)",
+                            colors = colors,
+                            isGranted = if (isDemo) null else locationGranted
+                        )
+
+                        if (!isDemo && !allPermissionsGranted) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { permissionsLauncher.launch(requiredPermissions) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, Terakota),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = "Minta Izin",
+                                        color = Terakota,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                                if (hasRequestedPermissions) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val intent = Intent(
+                                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                Uri.fromParts("package", context.packageName, null)
+                                            )
+                                            context.startActivity(intent)
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, colors.cardBorder),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = "Buka Pengaturan",
+                                            color = colors.textPrimary,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -604,14 +1352,25 @@ fun OmaPermissionsScreen(
             // Tombol "Saya Setuju"
             FadeSlideIn(delayMillis = 320) {
                 KetukButton(
-                    text = "Saya Setuju",
+                    text = if (!isDemo && hasRequestedPermissions && !allPermissionsGranted) {
+                        "Lanjutkan Tanpa Semua Izin"
+                    } else {
+                        "Saya Setuju"
+                    },
                     enabled = isPrivacyChecked,
                     onClick = {
-                        scope.launch {
-                            snackbarHostState.currentSnackbarData?.dismiss()
-                            snackbarHostState.showSnackbar("Simulasi Mockup: 4 izin sistem disetujui")
+                        if (isDemo) {
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar("Simulasi Mockup: 4 izin sistem disetujui")
+                            }
+                            onAgree()
+                        } else if (!allPermissionsGranted && !hasRequestedPermissions) {
+                            permissionsLauncher.launch(requiredPermissions)
+                        } else {
+                            omaViewModel.startHeartbeat()
+                            onAgree()
                         }
-                        onAgree()
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -668,12 +1427,39 @@ private fun MonitoringItemRow(
 }
 
 @Composable
-private fun PermissionBulletItem(text: String, colors: KetukExtendedColors) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = colors.textPrimary.copy(alpha = 0.90f)
-    )
+private fun PermissionBulletItem(
+    text: String,
+    colors: KetukExtendedColors,
+    isGranted: Boolean? = null
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textPrimary.copy(alpha = 0.90f),
+            modifier = Modifier.weight(1f)
+        )
+        if (isGranted != null) {
+            Spacer(modifier = Modifier.width(8.dp))
+            val badgeColor = if (isGranted) colors.accentGreen else Terakota
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = badgeColor.copy(alpha = 0.14f)
+            ) {
+                Text(
+                    text = if (isGranted) "Diizinkan" else "Belum",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = badgeColor,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        }
+    }
 }
 
 // ======================================================================
@@ -684,24 +1470,73 @@ private fun PermissionBulletItem(text: String, colors: KetukExtendedColors) {
 fun OmaPassiveScreen(
     onNavigateBackToRole: () -> Unit = {},
     onLogout: () -> Unit,
-    profileViewModel: ProfileViewModel = viewModel()
+    profileViewModel: ProfileViewModel = viewModel(),
+    omaViewModel: OmaViewModel = viewModel()
 ) {
+    val isDemo = com.chat.ketukprojectmap.BuildConfig.DEMO_MODE
     val colors = KetukTheme.colors
+    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val isLoggingOut by profileViewModel.isLoggingOut.collectAsState()
+    val passiveState by omaViewModel.passiveState.collectAsState()
+    val syncUiState by omaViewModel.syncUiState.collectAsState()
 
     var showLogoutDialog by rememberSaveable { mutableStateOf(false) }
 
-    // Kata pertama nickname ("Oma"/"Opa") dipakai untuk judul sapaan
-    val elder = DummyData.defaultElder
-    val sapaanOma = elder.nickname.substringBefore(' ')
+    // Jadwalkan heartbeat berkala & segarkan pembacaan baterai nyata di flavor full
+    ForegroundAutoSyncEffect()
 
-    // Helper: tampilkan snackbar simulasi
-    fun showMock(message: String) {
+    LaunchedEffect(isDemo) {
+        if (!isDemo) {
+            omaViewModel.refreshBattery()
+            omaViewModel.startHeartbeat()
+            while (true) {
+                delay(15_000L)
+                omaViewModel.refreshBattery()
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, isDemo) {
+        if (isDemo) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    omaViewModel.refreshBattery()
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
+        }
+    }
+
+    // Kata pertama nickname ("Oma"/"Opa") dipakai untuk judul sapaan
+    val elderDisplayName = if (isDemo) DummyData.defaultElder.nickname else passiveState.elderDisplayName
+    val sapaanOma = if (isDemo) DummyData.defaultElder.nickname.substringBefore(' ') else passiveState.sapaanPrefix
+    val statusBadgeLabel = if (isDemo) "KETUK Aktif" else passiveState.lastStatusLabel
+    val statusBadgeColor = if (!isDemo && passiveState.lastStatusCode.uppercase() == "L3") {
+        Terakota
+    } else {
+        colors.accentGreen
+    }
+
+    // Helper: tampilkan snackbar umpan balik
+    fun showFeedback(message: String) {
         scope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    LaunchedEffect(passiveState.errorMessage) {
+        val err = passiveState.errorMessage
+        if (!isDemo && !err.isNullOrBlank()) {
+            showFeedback(err)
+            omaViewModel.clearPassiveError()
         }
     }
 
@@ -716,7 +1551,7 @@ fun OmaPassiveScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 16.dp)
         ) {
-            // 1. Baris header: ikon rumah + "Halo, <nama>" + chip "KETUK Aktif"
+            // 1. Baris header: ikon rumah + "Halo, <nama>" + chip status perlindungan
             FadeSlideIn(delayMillis = 0) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -746,7 +1581,7 @@ fun OmaPassiveScreen(
                             color = colors.textSecondary
                         )
                         Text(
-                            text = elder.nickname,
+                            text = elderDisplayName,
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             color = colors.textPrimary
@@ -758,8 +1593,8 @@ fun OmaPassiveScreen(
                     // Chip status perlindungan aktif
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = colors.accentGreen.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, colors.accentGreen.copy(alpha = 0.35f))
+                        color = statusBadgeColor.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, statusBadgeColor.copy(alpha = 0.35f))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -769,14 +1604,63 @@ fun OmaPassiveScreen(
                                 modifier = Modifier
                                     .size(8.dp)
                                     .clip(CircleShape)
-                                    .background(colors.accentGreen)
+                                    .background(statusBadgeColor)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "KETUK Aktif",
+                                text = statusBadgeLabel,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = colors.accentGreen
+                                color = statusBadgeColor
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Indikator Sinkronisasi & Baterai Nyata (khusus mode full)
+            if (!isDemo) {
+                Spacer(modifier = Modifier.height(10.dp))
+                FadeSlideIn(delayMillis = 40) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SyncStatusBadge(state = syncUiState)
+
+                        val batteryPct = passiveState.batteryPercent
+                        val batteryColor = if (batteryPct <= 20) Terakota else colors.accentGreen
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = colors.cardSurface,
+                            border = BorderStroke(1.dp, colors.cardBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.BatteryStd,
+                                    contentDescription = "Baterai perangkat",
+                                    tint = batteryColor,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Baterai $batteryPct%",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.textPrimary
+                                )
+                            }
+                        }
+
+                        if (passiveState.isSubmitting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = Terakota
                             )
                         }
                     }
@@ -825,7 +1709,7 @@ fun OmaPassiveScreen(
                             .background(Terakota.copy(alpha = 0.06f))
                     )
                     Image(
-                        painter = painterResource(R.drawable.oma_ungu),
+                        painter = painterResource(elderPassiveDrawable(sapaanOma)),
                         contentDescription = "Ilustrasi $sapaanOma",
                         modifier = Modifier.size(210.dp),
                         contentScale = ContentScale.Fit
@@ -844,7 +1728,11 @@ fun OmaPassiveScreen(
                     containerColor = colors.accentGreen,
                     iconTint = colors.accentGreen,
                     onClick = {
-                        showMock("Simulasi Mockup: Kabar \"Saya baik-baik saja\" dikirim ke ${DummyData.defaultWaliName} (Wali)")
+                        if (isDemo) {
+                            showFeedback("Simulasi Mockup: Kabar \"Saya baik-baik saja\" dikirim ke ${DummyData.defaultWaliName} (Wali)")
+                        } else {
+                            omaViewModel.reportSafe { showFeedback(it) }
+                        }
                     }
                 )
             }
@@ -859,7 +1747,11 @@ fun OmaPassiveScreen(
                     containerColor = Terakota,
                     iconTint = Terakota,
                     onClick = {
-                        showMock("Simulasi Mockup: Permintaan bantuan dikirim ke Wali & Penjaga!")
+                        if (isDemo) {
+                            showFeedback("Simulasi Mockup: Permintaan bantuan dikirim ke Wali & Penjaga!")
+                        } else {
+                            omaViewModel.reportNeedHelp { showFeedback(it) }
+                        }
                     }
                 )
             }
@@ -934,7 +1826,13 @@ fun OmaPassiveScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight(),
-                                onClick = { showMock("Simulasi Mockup: Pesan \"Saya baik-baik saja\" dikirim ke Wali") }
+                                onClick = {
+                                    if (isDemo) {
+                                        showFeedback("Simulasi Mockup: Pesan \"Saya baik-baik saja\" dikirim ke Wali")
+                                    } else {
+                                        omaViewModel.sendQuickMessage("Saya baik-baik saja") { showFeedback(it) }
+                                    }
+                                }
                             )
                             OmaQuickMessageChip(
                                 icon = Icons.Rounded.Favorite,
@@ -943,7 +1841,13 @@ fun OmaPassiveScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight(),
-                                onClick = { showMock("Simulasi Mockup: Pesan \"Terima kasih selalu ada\" dikirim ke Wali") }
+                                onClick = {
+                                    if (isDemo) {
+                                        showFeedback("Simulasi Mockup: Pesan \"Terima kasih selalu ada\" dikirim ke Wali")
+                                    } else {
+                                        omaViewModel.sendQuickMessage("Terima kasih selalu ada") { showFeedback(it) }
+                                    }
+                                }
                             )
                             OmaQuickMessageChip(
                                 icon = Icons.Rounded.Home,
@@ -952,7 +1856,13 @@ fun OmaPassiveScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight(),
-                                onClick = { showMock("Simulasi Mockup: Pesan \"Saya di rumah ya\" dikirim ke Wali") }
+                                onClick = {
+                                    if (isDemo) {
+                                        showFeedback("Simulasi Mockup: Pesan \"Saya di rumah ya\" dikirim ke Wali")
+                                    } else {
+                                        omaViewModel.sendQuickMessage("Saya di rumah ya") { showFeedback(it) }
+                                    }
+                                }
                             )
                         }
                     }
@@ -1010,6 +1920,126 @@ fun OmaPassiveScreen(
             Spacer(modifier = Modifier.height(24.dp))
         }
 
+        // DIALOG POP-UP SAPAAN L1/L2 DARI KELUARGA (khusus flavor full)
+        val incomingSapa = if (isDemo) null else passiveState.incomingSapaNotification
+        if (incomingSapa != null) {
+            AlertDialog(
+                onDismissRequest = { omaViewModel.dismissSapaNotifications() },
+                containerColor = colors.cardSurface,
+                icon = {
+                    Surface(
+                        shape = CircleShape,
+                        color = Terakota.copy(alpha = 0.16f),
+                        modifier = Modifier.size(56.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsActive,
+                                contentDescription = null,
+                                tint = Terakota,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                    }
+                },
+                title = {
+                    Text(
+                        text = incomingSapa.title.ifBlank { "Keluarga Menyapa Kamu" },
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                text = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = incomingSapa.body.ifBlank {
+                                "Keluarga menanyakan kabarmu. Ketuk tombol di bawah ya!"
+                            },
+                            fontSize = 16.sp,
+                            lineHeight = 23.sp,
+                            color = colors.textSecondary,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        Button(
+                            onClick = {
+                                omaViewModel.dismissSapaNotifications()
+                                omaViewModel.reportSafe { showFeedback(it) }
+                            },
+                            enabled = !passiveState.isSubmitting,
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accentGreen),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = colors.onAccent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Saya baik-baik saja",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onAccent
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                omaViewModel.dismissSapaNotifications()
+                                omaViewModel.reportNeedHelp { showFeedback(it) }
+                            },
+                            enabled = !passiveState.isSubmitting,
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = Terakota),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VolunteerActivism,
+                                contentDescription = null,
+                                tint = colors.onAccent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Saya butuh bantuan",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onAccent
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = { omaViewModel.dismissSapaNotifications() }
+                    ) {
+                        Text(
+                            text = "Tutup",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textSecondary
+                        )
+                    }
+                }
+            )
+        }
+
         // DIALOG KONFIRMASI KELUAR
         if (showLogoutDialog) {
             AlertDialog(
@@ -1021,7 +2051,7 @@ fun OmaPassiveScreen(
                 containerColor = colors.cardSurface,
                 title = {
                     Text(
-                        text = "Keluar dari Akun Oma?",
+                        text = "Keluar dari Akun $sapaanOma?",
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary
                     )

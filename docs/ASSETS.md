@@ -22,7 +22,9 @@ Nama file di Android sudah final dan mengikuti konvensi snake_case.
 | `wali_dengan_tok` | PNG | Wali perempuan bersama Tok | Cadangan / referensi Pilih Peran | - |
 | `rumah_desa` | PNG | Dua rumah dan semak | Cadangan / referensi Pilih Peran | - |
 | `oma_daun` | PNG | Oma tersenyum dengan daun | Cadangan / referensi Pilih Peran | - |
-| `oma_avatar` | PNG | Avatar Oma (lingkaran) | Beranda Wali, Lokasi Wali, Profil Wali, Pilih Penjaga, Lokasi Penjaga | Ukuran ~83px |
+| `oma_avatar` | PNG | Avatar Oma (lingkaran) | Beranda Wali, Lokasi Wali, Profil Wali, Detail Alert, Lokasi Penjaga, Profil Penjaga | Ukuran ~83px; default untuk panggilan `"Oma"` |
+| `opa_avatar` | PNG | Avatar Opa (lingkaran) | Beranda Wali, Lokasi Wali, Profil Wali, Detail Alert, Lokasi Penjaga, Profil Penjaga (`full`) | Dipilih otomatis via `elderAvatarDrawable()` saat `callName == "Opa"` |
+| `opa_passive` | PNG | Ilustrasi Mode Pasif Opa (transparan) | Mode Pasif Oma/Opa (`OmaPassiveScreen`, flavor `full`) | Dipilih otomatis via `elderPassiveDrawable()` saat `callName == "Opa"` |
 | `penjaga_lintang` | JPG | Avatar Penjaga Lintang | Lokasi Wali (`LokasiScreen` - kartu Penjaga terdekat) | Sudah dipasang menggantikan placeholder huruf `"L"` |
 | `peta_lokasi` | PNG | Ilustrasi peta dengan pin rumah & radius | Lokasi Wali (M9), Beranda & Lokasi Penjaga (M10) | Mockup peta statis |
 | `qr_pairing` | PNG | Gambar kode QR | Circle Keluarga (`CircleKeluargaScreen`), QR Wali (`QrWaliScreen`), Pindai QR (M4) | Dipakai untuk tampilan QR & simulasi scan |
@@ -45,5 +47,5 @@ Nama file di Android sudah final dan mengikuti konvensi snake_case.
 3. **Ikon mahkota ketua Circle** di `02. Initial Phase Wali.png`. Diimplementasikan di `CircleKeluargaScreen` menggunakan ikon bintang/mahkota (`Icons.Rounded.Star`) berwarna kuning madu.
 
 ---
-**Terakhir diperbarui:** 2026-10-19 (Tahap 4 - Pemasangan aset `peta_lokasi`, `oma_avatar`, `nav_home`, `nav_lokasi`, `nav_profil` pada alur Penjaga).
+**Terakhir diperbarui:** 2026-12-07 (Penambahan aset `opa_avatar.png` & `opa_passive.png` untuk tampilan dinamis Opa/Oma pada flavor `full`).
 

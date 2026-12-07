@@ -47,6 +47,7 @@ import com.chat.ketukprojectmap.ui.theme.KetukTheme
 import com.chat.ketukprojectmap.ui.theme.Terakota
 import io.github.jan.supabase.compose.auth.composable.rememberSignInWithGoogle
 import io.github.jan.supabase.compose.auth.composeAuth
+import kotlinx.coroutines.launch
 
 /** Bagian yang tersambung ke backend: ViewModel dan Google. */
 @Composable
@@ -58,11 +59,20 @@ fun LoginScreen(
     viewModel: LoginViewModel = viewModel()
 ) {
     val state by viewModel.state.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     val googleAuth = if (!com.chat.ketukprojectmap.BuildConfig.DEMO_MODE) {
         SupabaseProvider.client.composeAuth.rememberSignInWithGoogle(
             onResult = { result -> viewModel.onGoogleResult(result, onNavigateToRole) },
-            fallback = { /* login native tidak tersedia di perangkat ini */ }
+            fallback = {
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(
+                        "Google Sign-In tidak tersedia di perangkat ini, silakan gunakan login email."
+                    )
+                }
+            }
         )
     } else {
         null
@@ -75,19 +85,28 @@ fun LoginScreen(
         }
     }
 
-    LoginContent(
-        isLoading = state.isLoading,
-        emailError = state.emailError,
-        passwordError = state.passwordError,
-        error = state.error,
-        onLogin = { email, password ->
-            viewModel.login(email, password, onNavigateToRole, onNavigateToVerification)
-        },
-        onGoogleClick = onGoogleClick,
-        onNavigateToRegister = onNavigateToRegister,
-        onNavigateBack = onNavigateBack,
-        onClearError = viewModel::clearError
-    )
+    Box(modifier = Modifier.fillMaxSize()) {
+        LoginContent(
+            isLoading = state.isLoading,
+            emailError = state.emailError,
+            passwordError = state.passwordError,
+            error = state.error,
+            onLogin = { email, password ->
+                viewModel.login(email, password, onNavigateToRole, onNavigateToVerification)
+            },
+            onGoogleClick = onGoogleClick,
+            onNavigateToRegister = onNavigateToRegister,
+            onNavigateBack = onNavigateBack,
+            onClearError = viewModel::clearError
+        )
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp)
+        )
+    }
 }
 
 /** Tampilan murni, tanpa backend, jadi aman dipakai di preview. */

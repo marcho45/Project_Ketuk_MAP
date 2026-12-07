@@ -1,3 +1,252 @@
+### [2026-12-07 09:08] Fix `encodeDefaults = true` Supabase, Avatar/Ilustrasi Dinamis Opa vs Oma, & Perbaikan Chip `Darurat` (`FlowRow`)
+- Alasan/permintaan: Memperbaiki bug `last_status` nyangkut di `"L3"` saat `upsert` ke Supabase, memasang aset avatar & ilustrasi Mode Pasif dinamis untuk Opa vs Oma pada flavor `full`, serta merapikan chip `"Darurat"` yang terpotong 2 baris pada dialog Tambah Catatan Aktivitas di `RiwayatScreen.kt` (tanpa merusak flavor `demo`).
+- File diubah:
+  * `app/src/main/java/com/chat/ketukprojectmap/data/remote/SupabaseProvider.kt`: Mengonfigurasi `defaultSerializer = KotlinXSerializer(Json { encodeDefaults = true; ignoreUnknownKeys = true })` agar nilai default DTO (`lastStatus = "NORMAL"`, `callName = "Oma"`, `batteryLevel = 100`, `isDeleted = false`, `isRead = false`, `isActive = true`) selalu dikirim saat `upsert` ke Supabase.
+  * Baru: `app/src/main/res/drawable-nodpi/opa_avatar.png` & `app/src/main/res/drawable-nodpi/opa_passive.png` (965×1024 PNG dengan latar hitam dihapus menjadi transparan).
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/ui/components/ElderAvatarHelper.kt` (`elderAvatarDrawable(callName)` & `elderPassiveDrawable(callName)`).
+  * `HomeScreen.kt`, `ProfileScreen.kt`, `LokasiScreen.kt`, `DetailAlertScreen.kt`, `OmaScreens.kt`, `GuardianLokasiScreen.kt`, & `GuardianProfileScreen.kt`: Menggunakan `elderAvatarDrawable` / `elderPassiveDrawable` secara dinamis pada flavor `full`.
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/riwayat/RiwayatScreen.kt`: Mengganti `Row` 3 chip pada dialog `"Tambah Catatan Aktivitas"` menjadi `FlowRow` (`spacedBy(8.dp)`) serta menambahkan `maxLines = 1` dan `softWrap = false` pada `FilterChip`.
+  * `docs/ASSETS.md` & `docs/CHANGELOG_HISTORY.md`: Pencatatan aset baru dan riwayat perubahan.
+- Dampak ke layar/fitur/rubrik:
+  * Perubahan status dari `"L3"` kembali ke `"NORMAL"` langsung ter-update di Supabase dan seluruh perangkat.
+  * Tampilan avatar & ilustrasi Mode Pasif kini otomatis menyesuaikan Opa atau Oma pada seluruh layar flavor `full`, serta chip `"Darurat"` tidak lagi terpotong.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin testFullDebugUnitTest assembleFullRelease`: **BUILD SUCCESSFUL in 3m 8s** (0 errors, 0 warnings; 14/14 unit test PASS; `lintVitalFullRelease` PASS; `app-full-release.apk` terbaru terbentuk).
+
+---
+
+### [2026-12-07 08:18] Validasi Wajib Email Akun Penjaga & Build APK `fullRelease` Terbaru
+- Alasan/permintaan: Mengubah input email pada dialog Tambah/Edit Penjaga (`PilihPenjagaScreen`) menjadi wajib dengan validasi format email (`Patterns.EMAIL_ADDRESS`) & nomor HP valid agar tautan otomatis ke akun Penjaga lintas-perangkat selalu terjamin, lalu membangun ulang APK `fullRelease` (khusus flavor `full`, tanpa merusak flavor `demo`).
+- File diubah:
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/walisetup/WaliSetupScreens.kt`: Mengubah label `"Email Akun Penjaga (opsional)"` menjadi `"Email Akun Penjaga"`, menambahkan `isError` & pesan error merah (`"Format email tidak valid"` dan `"Nomor HP minimal 9 digit"`), serta mengaktifkan tombol `"Tambah"` / `"Simpan"` hanya jika nama, nomor HP (9–15 digit), email (`Patterns.EMAIL_ADDRESS`), dan jarak valid.
+  * `docs/CHANGELOG_HISTORY.md`: Pencatatan perubahan.
+- Dampak ke layar/fitur/rubrik:
+  * Mencegah Wali menambahkan Penjaga tanpa email yang valid sehingga auto-link `guardians.user_id` lintas-perangkat di Supabase selalu berjalan lancar.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin testFullDebugUnitTest assembleFullRelease`: **BUILD SUCCESSFUL in 3m 36s** (0 errors, 0 warnings; 14/14 unit test PASS; `lintVitalFullRelease` PASS; APK `app-full-release.apk` terbaru terbentuk).
+
+---
+
+### [2026-12-07 07:37] Penyempurnaan UX Akhir: Banner Ketuk Pintu Penjaga Berbasis L3 & Runtime Permission `POST_NOTIFICATIONS` Wali/Penjaga
+- Alasan/permintaan: Menyempurnakan perilaku banner ketuk pintu Penjaga agar hanya menampilkan tombol aksi saat eskalasi `L3` aktif (`IDLE`) dan tombol tunggal `"Tandai <Oma/Opa> Sudah Aman"` saat `HELP_REQUESTED`, memastikan auto-sync baterai Oma tiap 15 detik, serta meminta izin runtime `POST_NOTIFICATIONS` pada Android 13+ di layar Wali & Penjaga (khusus flavor `full`, tanpa merusak flavor `demo`).
+- File diubah:
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/guardian/GuardianViewModel.kt`: `GuardianCheckStatus.IDLE` kini hanya aktif ketika `elder.lastStatus == "L3"` (selain itu `SAFE_CONFIRMED`).
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/guardian/GuardianHomeScreen.kt`: Memperbarui `GuardianAlertBannerCard` pada flavor `full`: `IDLE` menampilkan 2 tombol (`"$elderCallName aman"` & `"Butuh bantuan"`), `SAFE_CONFIRMED` menampilkan kartu hijau tenang tanpa tombol (`"$elderName dalam kondisi aman"` / *"Tidak ada permintaan ketuk pintu saat ini."*), dan `HELP_REQUESTED` menampilkan 1 tombol `"Tandai $elderCallName Sudah Aman"`. Memasang `RequestNotificationPermissionIfNeeded()`.
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/components/SyncStatusIndicator.kt` & `HomeScreen.kt`: Menambahkan helper composable `RequestNotificationPermissionIfNeeded()` (Android 13+ `POST_NOTIFICATIONS` via `ActivityResultContracts.RequestPermission()`) dan memasangnya di `HomeScreen` (Wali) serta `GuardianHomeScreen` (Penjaga).
+  * `docs/CHANGELOG_HISTORY.md`: Pencatatan perubahan.
+- Dampak ke layar/fitur/rubrik:
+  * Pengalaman Penjaga & Wali pada Android 13/14/15 jauh lebih rapi dan responsif: permintaan ketuk pintu hilang otomatis setelah dikonfirmasi aman, dan izin pop-up notifikasi langsung diminta saat layar utama dibuka.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin testFullDebugUnitTest`: **BUILD SUCCESSFUL in 1m 14s** (0 errors, 0 warnings; 14/14 unit test PASS).
+
+---
+
+### [2026-12-07 07:22] Auto-Sync Persen Baterai HP Oma Tiap 15 Detik Saat Berubah
+- Alasan/permintaan: Memperbarui `ElderEntity.batteryLevel` dan `lastActiveAt` ke Room -> auto-sync Supabase secara otomatis ketika persen baterai perangkat Oma berubah di foreground tanpa menunggu interval 15 menit WorkManager (khusus flavor `full`, tanpa merusak flavor `demo`).
+- File diubah:
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/oma/OmaViewModel.kt`: Di `refreshBattery()`, bila `currentElder != null && currentElder.batteryLevel != battery`, menyimpan pembaruan `batteryLevel` dan `lastActiveAt` ke Room via `repository.createOrUpdateElder(...)` (mempertahankan seluruh field `currentElder` lainnya).
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/oma/OmaScreens.kt`: Di `OmaPassiveScreen`, memanggil `omaViewModel.refreshBattery()` di dalam loop `LaunchedEffect(isDemo)` tiap 15 detik selama layar aktif.
+  * `docs/CHANGELOG_HISTORY.md`: Pencatatan perubahan.
+- Dampak ke layar/fitur/rubrik:
+  * Perubahan persen baterai HP Oma/Opa langsung tersimpan dan ter-sync ke Supabase sehingga tampil cepat di Beranda & Profil Wali.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin testFullDebugUnitTest`: **BUILD SUCCESSFUL in 1m 32s** (0 errors, 0 warnings; 14/14 unit test PASS).
+
+---
+
+### [2026-12-07 07:19] Pop-up Sapaan L1 In-App Ramah Lansia, Heads-Up Notification L1/L3, & Sinkronisasi Migrasi Fan-Out Sapaan
+- Alasan/permintaan: Menambahkan pop-up AlertDialog berhuruf besar & ramah lansia di `OmaPassiveScreen` saat notifikasi sapaan L1/L2 belum dibaca masuk dari keluarga, meningkatkan notifikasi L1 ke channel `IMPORTANCE_HIGH` (heads-up banner), serta menyinkronkan migrasi `uas_ketuk_fix_notifications_select_rls_and_sapa_oma_fanout` ke `supabase/migrations/` (khusus flavor `full`, tanpa merusak flavor `demo`).
+- File diubah:
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/oma/OmaViewModel.kt`: Mengamati `observeNotifications(userId)` via `flatMapLatest`, mengekspos `incomingSapaNotification: NotificationEntity?` (unread L1/L2 terbaru), menambahkan `dismissSapaNotifications()`, serta otomatis menandai seluruh notifikasi sapaan L1/L2 sebagai dibaca saat `reportSafe()` atau `reportNeedHelp()` dipanggil.
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/oma/OmaScreens.kt`: Menampilkan `AlertDialog` pop-up sapaan berhuruf besar di `OmaPassiveScreen` (khusus `!BuildConfig.DEMO_MODE`) dengan tombol hijau besar `"Saya baik-baik saja"`, tombol Terakota besar `"Saya butuh bantuan"`, dan tombol `"Tutup"`.
+  * `app/src/main/java/com/chat/ketukprojectmap/data/sync/KetukSyncManager.kt`: Memicu `KetukNotificationHelper.showAlertNotification(..., isUrgent = level L3 || L1)` agar Sapaan L1 juga tampil sebagai heads-up banner.
+  * Baru: `supabase/migrations/20261207001254_uas_ketuk_fix_notifications_select_rls_and_sapa_oma_fanout.sql`.
+  * `docs/CHANGELOG_HISTORY.md`: Pencatatan perubahan.
+- Dampak ke layar/fitur/rubrik:
+  * Saat Wali menekan `"Sapa Oma/Opa"` (L1), perangkat Oma/Opa menampilkan heads-up banner Android sekaligus pop-up dialog berhuruf besar di dalam aplikasi yang dapat langsung dijawab dengan satu ketukan.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin testFullDebugUnitTest`: **BUILD SUCCESSFUL in 1m 17s** (0 errors, 0 warnings; 14/14 unit test PASS).
+
+---
+
+### [2026-12-07 07:05] Foreground Auto-Sync (6 Detik), Pop-up Notifikasi Lintas-Device, & Sinkronisasi Migrasi Hotfix Supabase
+- Alasan/permintaan: Menambahkan auto-refresh ringan tiap 6 detik saat layar utama aktif (Wali, Penjaga, Oma) + tap-to-sync pada `SyncStatusBadge`, memicu Android Local Notification saat notifikasi baru masuk dari perangkat lain, serta menyinkronkan salinan 3 migrasi hotfix RLS/fan-out dari Supabase ke `supabase/migrations/` (khusus flavor `full`, tanpa merusak flavor `demo`).
+- File diubah:
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/components/SyncStatusIndicator.kt`: Menambahkan `ForegroundAutoSyncEffect(intervalMillis = 6_000L)` (aktif hanya saat `!BuildConfig.DEMO_MODE` & `networkMonitor.isOnline.value == true`, otomatis berhenti saat keluar layar) serta aksi klik + ikon `Refresh` kecil pada `SyncStatusBadge` untuk memicu `triggerSyncNow()` secara instan.
+  * `HomeScreen.kt`, `GuardianHomeScreen.kt`, & `OmaScreens.kt` (`OmaPassiveScreen`): Memasang `ForegroundAutoSyncEffect()`.
+  * `KetukAppContainer.kt` & `KetukSyncManager.kt`: Meneruskan `appContext` ke `KetukSyncManager` dan memanggil `KetukNotificationHelper.showAlertNotification(...)` di `pullRemoteUpdates()` untuk setiap notifikasi baru dari Supabase yang belum ada di Room (`local == null && !isRead && !isDeleted`, dengan `isUrgent = level.equals("L3", true)` dan ID unik `incoming.id.hashCode()`).
+  * Baru (`supabase/migrations/`):
+    - `20261206234902_uas_ketuk_fix_upsert_rls_elders_notifications.sql`
+    - `20261206235217_uas_ketuk_fix_elders_select_rls_for_upsert.sql`
+    - `20261207000228_uas_ketuk_fix_all_roles_upsert_rls_and_notif_fanout.sql`
+  * `docs/CHANGELOG_HISTORY.md`: Pencatatan perubahan.
+- Dampak ke layar/fitur/rubrik:
+  * Pembaruan status dan notifikasi lintas-device (Wali ↔ Oma/Opa ↔ Penjaga) kini muncul otomatis sebagai pop-up notifikasi Android dalam ~6 detik saat layar utama aktif, dan dapat disegarkan instan dengan mengetuk `SyncStatusBadge`.
+  * Repositori Git kini 100% sinkron dengan seluruh 7 migrasi aktif di Supabase.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin testFullDebugUnitTest`: **BUILD SUCCESSFUL in 1m 5s** (0 errors, 0 warnings; 14/14 unit test PASS).
+
+---
+
+### [2026-12-07 06:26] Perbaikan Kecil UAS: Dinamisasi Panggilan "Oma"/"Opa" (`callName`) & Pembersihan Room Saat Pergantian Akun
+- Alasan/permintaan: Menyelaraskan seluruh teks statis `"Oma"` pada flavor `full` agar dinamis mengikuti `ElderEntity.callName` (`"Oma"` / `"Opa"`), serta mencegah record `PENDING_*` akun lama di Room memicu error RLS (`403`) atau FK (`409`) saat pergantian user tanpa logout/clear storage.
+- File diubah:
+  * `app/src/main/java/com/chat/ketukprojectmap/data/repository/KetukRepository.kt`: Di `syncAuthenticatedUser()`, membersihkan seluruh tabel Room (`database.clearAllTables()`) dan mereset `activeElderId` di `UserPreferencesDataStore` apabila `cached.userId != null && cached.userId != userId`, serta menghindari fallback metadata dari sesi user lama.
+  * `HomeViewModel.kt` & `HomeScreen.kt`: Menambahkan `elderCallName` ke `HomeUiState` untuk subjudul `"$elderCallName kamu hari ini bagaimana?"`, quick action `"Sapa $callName"`, dan `"Catat pemantauan harian $callName"`.
+  * `DetailAlertViewModel.kt` & `DetailAlertScreen.kt`: Menambahkan `elderCallName` untuk tombol `"Telepon $callName"` dan `"Konfirmasi $callName Aman"`.
+  * `LokasiViewModel.kt` & `LokasiScreen.kt`: Menambahkan `elderCallName` untuk tombol `"Hubungi $elderCallName"` dan content description `"Pusatkan ke lokasi $elderCallName"`.
+  * `GuardianViewModel.kt` & `GuardianHomeScreen.kt`: Menambahkan `elderCallName` untuk tombol banner `"$elderCallName aman"` (layout vertikal & horizontal).
+  * `RiwayatViewModel.kt` & `RiwayatScreen.kt`: Menambahkan `elderCallName` untuk placeholder dialog catat aktivitas (`"Mis. $elderCallName minum obat pagi"`).
+  * `OmaScreens.kt` & `WaliSetupScreens.kt`: Menggunakan `$sapaanOma` pada dialog `"Keluar dari Akun $sapaanOma?"` dan `$elderCallLabel` pada instruksi `QrWaliScreen`.
+  * `docs/CHANGELOG_HISTORY.md`: Pencatatan perubahan.
+- Dampak ke layar/fitur/rubrik:
+  * Pilihan **Opa** atau **Oma** di `DetailOmaOpaScreen` kini tercermin konsisten di seluruh layar Wali, Oma/Opa, dan Penjaga pada flavor `full`, sementara flavor `demo` tetap 100% utuh.
+  * Login/registrasi akun baru setelah akun sebelumnya dihapus tidak lagi terblokir oleh antrean sync Room milik user lama.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin testFullDebugUnitTest`: **BUILD SUCCESSFUL in 3m 37s** (0 errors, 0 warnings; 14/14 unit test PASS).
+
+---
+
+### [2026-12-07 03:53] Tahap 6 UAS: Final Polish — Auto-Link Penjaga Lintas-Perangkat, Sapu Bersih Mockup, Unit & Instrumented Tests, dan Build Verifikasi 3 APK
+- Alasan/permintaan: Menyelesaikan final polish UAS IF570L agar akun Penjaga lintas-perangkat otomatis tertaut ke data Oma/Wali (lolos RLS `can_access_elder`), menyapu bersih sisa fallback/mockup di flavor `full`, menambahkan unit test & memperbaiki instrumented test lintas-flavor, serta memverifikasi build APK `demoDebug`, `fullDebug`, dan `fullRelease`.
+- File diubah:
+  * Baru: `supabase/migrations/20261207033251_uas_ketuk_guardian_auto_link.sql` (dan diterapkan ke Supabase project `bvawgpslysxuhrbbafwf`): Menambahkan kolom `public.guardians.email`, index `idx_guardians_lower_email` & `idx_profiles_lower_email`, trigger `trg_guardians_auto_link_user_id` (`BEFORE INSERT OR UPDATE` pada `public.guardians`), dan trigger `trg_profiles_backfill_guardian_user_id` (`AFTER INSERT OR UPDATE OF email, phone` pada `public.profiles`) dengan `SECURITY DEFINER` + `SET search_path = ''`. Hasil `get_advisors`: **0 critical security error**.
+  * `KetukEntities.kt`, `KetukDtos.kt`, `KetukDatabase.kt` (bump `version = 2`), `KetukRepository.kt`, `WaliSetupViewModel.kt`, & `WaliSetupScreens.kt` (`PilihPenjagaScreen`): Menambahkan field opsional `"Email Akun Penjaga (opsional)"` pada entitas, DTO, repository, dan dialog Tambah/Edit Penjaga.
+  * `GuardianViewModel.kt` & `GuardianHomeScreen.kt`: Menambahkan `triggerManualSync()` dan Empty State informatif saat Penjaga belum ditautkan oleh Wali (menampilkan email akun Penjaga + tombol `"Segarkan Data"`).
+  * `DetailAlertViewModel.kt` & `DetailAlertScreen.kt`: Menyambungkan tombol `"Telepon Oma"` di flavor `full` ke `NativeIntentHelper.openPhoneDialer(...)` (menggantikan sisa snackbar simulasi).
+  * `LoginScreen.kt`: Menambahkan `SnackbarHost` ramah pada fallback `rememberSignInWithGoogle` (`"Google Sign-In tidak tersedia di perangkat ini, silakan gunakan login email."`).
+  * `gradle.properties`: Menaikkan `org.gradle.jvmargs` dari `-Xmx2048m` menjadi `-Xmx4096m -XX:MaxMetaspaceSize=1024m` agar build multi-APK + `lintVitalFullRelease` bebas `OutOfMemoryError`.
+  * Baru: `app/src/test/java/com/chat/ketukprojectmap/KetukMapperAndSyncTest.kt` (8 unit test: `TimestampMapper`, mapper `Entity <-> DTO` seluruh entitas termasuk `guardians.email`, `SyncStatus`/Last-Write-Wins, dan parser `QrBitmapGenerator`) & `AuthAndValidationTest.kt` (5 unit test: `FakeAuthRepository` + validasi form).
+  * `app/src/androidTest/java/com/chat/ketukprojectmap/ExampleInstrumentedTest.kt`: Menggunakan `com.chat.ketukprojectmap.BuildConfig.APPLICATION_ID` agar lulus di flavor `demo` maupun `full`.
+  * `README.txt`, `docs/SCREENS.md`, `docs/PROJECT_SUMMARY.md`, & `docs/CHANGELOG_HISTORY.md`: Perbaikan typo NIM Lintang (`126968`) di Bagian 2 `README.txt` dan pemutakhiran dokumentasi akhir UAS.
+- Dampak ke layar/fitur/rubrik:
+  * Pengujian lintas-perangkat 3 peran (Wali, Oma/Opa, Penjaga) di flavor `full` kini terhubung penuh secara otomatis via QR Pairing dan Auto-Link Penjaga (email/HP) yang lolos RLS.
+  * Seluruh unit test lulus 100% dan ketiga APK (`demoDebug`, `fullDebug`, `fullRelease`) siap uji coba & rekam Demo Video UAS.
+- Hasil build/lint:
+  * `./gradlew testDemoDebugUnitTest testFullDebugUnitTest`: **BUILD SUCCESSFUL** — 14/14 unit test PASS per flavor (28/28 total).
+  * `./gradlew assembleDemoDebug assembleFullDebug assembleFullRelease`: **BUILD SUCCESSFUL in 4m 29s** (0 errors, termasuk `lintVitalFullRelease`).
+
+---
+
+### [2026-12-07 03:28] Tahap 5 UAS: Fitur Native #2 (GPS, OSMDroid, Local Notifications, Battery/Heartbeat) & Integrasi End-to-End Oma/Opa, Lokasi Wali, dan Penjaga
+- Alasan/permintaan: Menyelesaikan fitur native #2 (GPS FusedLocationProviderClient + Geocoder, peta interaktif OSMDroid tanpa API key dengan local tile caching, Android Local Notifications, pembacaan baterai nyata + WorkManager heartbeat Oma, serta Android Native Intents rute & telepon) dan menghubungkan seluruh layar Oma/Opa, Lokasi Wali, dan Penjaga secara end-to-end ke Room Single Source of Truth + Auto-Sync Supabase pada flavor `full` (`!BuildConfig.DEMO_MODE`), tanpa merusak flavor `demo` (UTS).
+- File diubah:
+  * `app/src/main/AndroidManifest.xml`: Menambahkan izin `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `POST_NOTIFICATIONS`, dan `ACTIVITY_RECOGNITION`.
+  * `gradle/libs.versions.toml` & `app/build.gradle.kts`: Menambahkan `com.google.android.gms:play-services-location:21.4.0` dan `org.osmdroid:osmdroid-android:6.1.20`.
+  * `app/src/main/java/com/chat/ketukprojectmap/data/model/LokasiSampleData.kt`: Menyelaraskan `elderAge = 67`.
+  * Baru (`data/nativehelper/`):
+    - `LocationHelper.kt`: Pembacaan GPS nyata via `FusedLocationProviderClient` + reverse geocoding `Geocoder` (aman API 33+ dan <33, fallback koordinat default Gading Serpong).
+    - `BatteryHelper.kt`: Pembacaan persentase baterai perangkat nyata via `BatteryManager` + fallback sticky broadcast `ACTION_BATTERY_CHANGED`.
+    - `KetukNotificationHelper.kt`: Pembuatan channel `ketuk_alerts` (HIGH) & `ketuk_checkin` (DEFAULT) dan pengiriman Local Notification Android 13+ safe (`POST_NOTIFICATIONS`).
+    - `NativeIntentHelper.kt`: Pembuka navigasi peta (`Intent.ACTION_VIEW` `geo:` dengan fallback web OpenStreetMap) dan panggilan telepon (`Intent.ACTION_DIAL` `tel:`).
+    - `OmaHeartbeatWorker.kt`: `CoroutineWorker` + `OmaHeartbeatScheduler` (15 menit) khusus peran `oma_opa` untuk memperbarui baterai, `lastActiveAt`, dan GPS berkala ke Room -> auto-sync.
+  * `KetukApplication.kt` & `KetukRepository.kt`: Inisialisasi channel notifikasi di `onCreate()` dan pembatalan `OmaHeartbeatScheduler.cancel()` pada `clearLocalDataOnLogout()`.
+  * `ui/screens/oma/OmaViewModel.kt` & `OmaScreens.kt`:
+    - `OmaPermissionsScreen` (`full`): Permintaan multi-izin runtime (`RequestMultiplePermissions`), badge status tiap izin (`Diizinkan` / `Belum`), re-check saat `ON_RESUME`, penanganan penolakan dengan tombol `"Buka Pengaturan"`, serta memulai `OmaHeartbeatScheduler` saat lanjut.
+    - `OmaPassiveScreen` (`full`): Menampilkan `SyncStatusBadge`, chip baterai nyata (`Baterai XX%`), nama & status elder reaktif dari Room, serta aksi nyata `"Saya baik-baik saja"`, `"Saya butuh bantuan"` (L3 + `NotificationEntity` + Local Notification darurat), dan 3 `"Kirim Pesan Cepat"`.
+  * Baru: `ui/components/KetukOsmMap.kt` — Komponen Compose `KetukOsmMap` + `KetukOsmMapController` (Zoom In, Zoom Out, Recenter) membungkus OSMDroid `MapView` dengan tile cache di `context.cacheDir` (tanpa izin storage), `LocalInspectionMode` safe untuk `@Preview`, dan lifecycle `ON_RESUME`/`ON_PAUSE`/`onDetach`.
+  * `ui/screens/lokasi/LokasiViewModel.kt` & `LokasiScreen.kt`: Observasi Room reaktif (`ElderEntity`, `GuardianEntity`, `LocationLogEntity`), peta interaktif `KetukOsmMap` + kontrol Zoom/Recenter, tombol `"Ambil Lokasi GPS"` (dengan runtime permission & denial handling), `"Lihat Rute"` (`geo:` Intent), serta `"Hubungi Oma"` & klik kartu Penjaga (`ACTION_DIAL`).
+  * `ui/screens/guardian/GuardianViewModel.kt`, `GuardianHomeScreen.kt`, `GuardianLokasiScreen.kt`, `GuardianLocationHistoryScreen.kt`, & `GuardianProfileScreen.kt`:
+    - Integrasi end-to-end ke Room (`UserProfile`, `Guardian`, `Elder`, `ActivityLog`, `LocationLog` 7 hari, `Notification` unread count) + `SyncStatusBadge`.
+    - `GuardianHomeScreen`: Banner reaktif status Oma/L3, konfirmasi `"Oma aman"` & `"Butuh bantuan"` (L3 + Local Notification darurat), mini peta OSMDroid, aksi cepat `"Lacak"` (`geo:`) & `"Hubungi"` (`tel:`), serta Loading/Empty state.
+    - `GuardianLokasiScreen`: Peta interaktif OSMDroid + tombol Kompas/Recenter, Zoom In/Out, `"Buka Rute"`, `"Hubungi Wali"`, dan `"Catat Lokasi Kunjungan"` (GPS -> Room).
+    - `GuardianLocationHistoryScreen`: Observasi `LocationLogEntity` 7 hari secara reaktif, Loading/Empty state, dan klik item membuka rute peta native.
+    - `GuardianProfileScreen`: Data profil & lansia asli, dialog **Edit Profil Penjaga** (Update nama & no HP -> Room -> auto-sync), label waktu sinkron terakhir, dan logout bersih.
+  * `docs/CHANGELOG_HISTORY.md` & `docs/PROJECT_SUMMARY.md`: Pembaruan catatan progres Tahap 5 UAS.
+- Dampak ke layar/fitur/rubrik:
+  * Seluruh 3 peran utama (**Wali**, **Oma/Opa**, **Penjaga**) pada flavor `full` kini terhubung penuh secara Offline-First (Room Single Source of Truth + Auto-Sync Supabase) tanpa layar dummy-only.
+  * Memenuhi penuh kriteria **Native Device Feature Integration** (Kamera/QR, GPS + Geocoder, Peta OSMDroid + offline tile cache, Local Notifications, BatteryManager + WorkManager Heartbeat, serta Share/Clipboard/Maps/Dialer Intents).
+  * Flavor `demo` (UTS) tetap 100% utuh (`peta_lokasi.png` & data dummy).
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin`: BUILD SUCCESSFUL in 1m 38s (0 errors, 0 warnings)
+
+---
+
+### [2026-12-07 03:00] Tahap 4 UAS: Fitur Native #1 — QR Pairing Nyata (ZXing Generator, CameraX + ML Kit Scanner, Runtime Permission CAMERA, & Native Share/Clipboard)
+- Alasan/permintaan: Mengimplementasikan fitur native QR Pairing nyata secara end-to-end antara Wali (`QrWaliScreen`) dan Oma/Opa (`ScanQrScreen`) pada flavor `full` (`!BuildConfig.DEMO_MODE`) dengan penanganan runtime permission, denial, lifecycle kamera, dan native Share/Clipboard tanpa merusak simulasi UTS pada flavor `demo`.
+- File diubah:
+  * `app/src/main/AndroidManifest.xml`: Menambahkan `<uses-permission android:name="android.permission.CAMERA" />` dan `<uses-feature android:name="android.hardware.camera" android:required="false" />`.
+  * `gradle/libs.versions.toml` & `app/build.gradle.kts`: Menambahkan ZXing Core `3.5.4`, CameraX (`camera-core`, `camera-camera2`, `camera-lifecycle`, `camera-view`) `1.7.0`, dan ML Kit Barcode Scanning `17.3.0`.
+  * `app/src/main/java/com/chat/ketukprojectmap/data/repository/KetukRepository.kt`: Menambahkan `fetchPairingCode(code)` untuk polling status `claimed_by` dari tabel `pairing_codes`.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/ui/components/QrBitmapGenerator.kt` — Generator `ImageBitmap` QR `512x512` (latar putih solid kontras tinggi) berbasis ZXing `QRCodeWriter` dan parser payload `ketuk://pair?code=KETUK-XXXXXX`.
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/walisetup/WaliSetupViewModel.kt` & `WaliSetupScreens.kt`:
+    - `QrWaliScreen` (`full`): Auto-generate kode `KETUK-XXXXXX` (berlaku 15 menit) ke Supabase, render QR bitmap asli + kode teks, tombol `"Buat Kode Baru"`, handling Loading & offline Error + `"Coba Lagi"`, serta polling ringan tiap 3 detik di `LaunchedEffect` yang otomatis berhenti saat keluar layar dan langsung lanjut ke `PilihPenjagaScreen` saat `claimed_by` terisi.
+    - `CircleKeluargaScreen` & `QrWaliScreen` (`full`): Tombol Bagikan & Salin menggunakan Android Native `Intent.ACTION_SEND` (`createChooser`) dan `ClipboardManager` sungguhan.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/ui/screens/oma/OmaViewModel.kt` & update `OmaScreens.kt` (`ScanQrScreen` khusus `full`):
+    - Runtime permission `Manifest.permission.CAMERA` (`RequestPermission` + re-check saat `ON_RESUME`), state belum diizinkan (`"Izinkan Kamera"`), state ditolak (`"Coba Lagi"` + `"Buka Pengaturan"` ke `ACTION_APPLICATION_DETAILS_SETTINGS`).
+    - Live CameraX `PreviewView` + `ImageAnalysis` (`STRATEGY_KEEP_ONLY_LATEST`) + ML Kit `Barcode.FORMAT_QR_CODE` + kontrol Flash torch (`hasFlashUnit()`), dengan `DisposableEffect` melepas kamera (`unbindAll()`), mematikan torch, menutup `BarcodeScanner`, dan `shutdown()` executor saat keluar layar.
+    - Fallback dialog `"Masukkan Kode Pairing Manual"` (mendukung pengujian di emulator/perangkat tanpa kamera) serta overlay loading klaim nyata & pesan error/rescan saat kode tidak valid/offline.
+  * `docs/CHANGELOG_HISTORY.md` & `docs/PROJECT_SUMMARY.md`: Pembaruan riwayat dan arsitektur Tahap 4 UAS.
+- Dampak ke layar/fitur/rubrik:
+  * Memenuhi kriteria **Native Device Feature Integration** untuk fitur Kamera/QR, Runtime Permission, Lifecycle Management, dan Android Native Intent (Share & Clipboard) di alur inti aplikasi.
+  * Flavor `demo` tetap 100% terisolasi (tidak membutuhkan kamera maupun Supabase).
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin`: BUILD SUCCESSFUL in 3m 9s (0 errors, 0 warnings)
+
+---
+
+### [2026-12-07 02:45] Tahap 3 UAS: Sesi Offline Auth & Integrasi End-to-End Alur Wali (Full CRUD Offline-First + SyncStatusBadge)
+- Alasan/permintaan: Menyambungkan persistensi sesi offline (DataStore + Room) ke seluruh alur Auth & Splash serta menghubungkan seluruh alur Setup Wali dan Core Wali (Beranda, Riwayat, Detail Alert, Notifikasi, Profil) ke `KetukRepository` (Room Single Source of Truth + Auto-Sync Supabase) khusus flavor `full` (`!BuildConfig.DEMO_MODE`), sambil menjaga flavor `demo` tetap utuh 100%.
+- File diubah:
+  * `app/src/main/java/com/chat/ketukprojectmap/data/repository/KetukRepository.kt`: Menambahkan `getCachedUserPreferences()` dan `syncAuthenticatedUser(...)` untuk menyelaraskan sesi auth Supabase ke DataStore + Room dan memicu sync awal.
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/splash/SplashScreen.kt` & `navigation/KetukNavHost.kt`: Dukungan startup 100% offline berbasis sesi tersimpan di `UserPreferencesDataStore` (`userId` & `userRole`) serta callback `onOpenSetupElder` pada `HomeScreen`.
+  * `LoginViewModel.kt`, `RegisterViewModel.kt`, `RegisterScreen.kt`, `VerificationViewModel.kt`, `RoleSelectViewModel.kt`: Konversi aman ke `AndroidViewModel` + sinkronisasi profil & data awal ke DataStore/Room setelah login, register, Google Sign-In, verifikasi OTP, dan pilih peran.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/ui/components/TimeFormatUtils.kt` — Formatter timestamp lokal Bahasa Indonesia aman `minSdk 26`.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/ui/screens/walisetup/WaliSetupViewModel.kt` + update `WaliSetupScreens.kt`: `DetailOmaOpaScreen` (Create/Update Elder + Ketua Circle otomatis), `CircleKeluargaScreen` (Full CRUD anggota via dialog + Empty/Loading), dan `PilihPenjagaScreen` (Full CRUD penjaga + pilih penjaga aktif + Empty/Loading).
+  * `HomeViewModel.kt` & `HomeScreen.kt`: Integrasi `SyncStatusBadge` di header, sapaan nama user asli, badge notifikasi reaktif dari Room, aksi cepat nyata (`Cek Harian`, `Sapa Oma`, `Cek Penjaga`) yang menulis `ActivityLogEntity` & `NotificationEntity` ke Room, serta Empty State dengan shortcut ke Setup Oma/Opa.
+  * `RiwayatViewModel.kt` & `RiwayatScreen.kt`: Observasi Room `observeActivities`, filter (`Semua`, `Normal`, `Peringatan`, `Darurat`), dialog tambah catatan manual (`+ Catat`), hapus log dengan konfirmasi, serta Loading/Empty/Error state.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/ui/screens/detail/DetailAlertViewModel.kt` + update `DetailAlertScreen.kt`: Membaca `ActivityLogEntity` & `ElderEntity`/`GuardianEntity` dari Room, update status nyata (`CONFIRMED_SAFE` / `NEEDS_HELP` L3 + update `ElderEntity.lastStatus`), dan penggantian ikon deprecated ke `Icons.AutoMirrored.Rounded.DirectionsWalk`.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/ui/screens/notifikasi/NotifikasiViewModel.kt` + update `NotifikasiScreen.kt`: Observasi Room `observeNotifications`, tandai dibaca (satu / semua), hapus notifikasi (`softDelete`), serta Loading/Empty state.
+  * `ProfileViewModel.kt` & `ProfileScreen.kt`: Menampilkan data profil & lansia asli dari Room/DataStore, dialog **Edit Profil** (nama & no HP -> Room -> auto-sync), kartu `SyncStatusBadge` + waktu sinkron terakhir, dan pembersihan total cache Room + DataStore via `clearLocalDataOnLogout()` saat keluar.
+  * `docs/CHANGELOG_HISTORY.md` & `docs/PROJECT_SUMMARY.md`: Pembaruan riwayat dan status progres Tahap 3 UAS.
+- Dampak ke layar/fitur/rubrik:
+  * Seluruh alur Auth/Session, Setup Wali, dan Core Wali pada flavor `full` kini berjalan 100% Offline-First (Room Single Source of Truth + Auto-Sync Supabase) dengan Full CRUD dan Loading/Empty/Error states.
+  * Flavor `demo` (UTS) tidak berubah perilaku maupun tampilannya.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin`: BUILD SUCCESSFUL in 1m 1s (0 errors, 0 warnings)
+
+---
+
+### [2026-12-07 02:29] Tahap 2 UAS: Mesin Offline-First Auto-Sync, Remote Data Source, Repository Layer, App Container, & SyncStatusIndicator
+- Alasan/permintaan: Membangun mesin sinkronisasi otomatis offline-first (Room Single Source of Truth + WorkManager + ConnectivityManager + Last-Write-Wins), remote data source Supabase 8 tabel, repository Full CRUD, DI container aplikasi, dan komponen reusable `SyncStatusBadge` di branch `uas-dev` tanpa mengubah layar UI existing maupun merusak flavor `demo`.
+- File diubah:
+  * `app/src/main/java/com/chat/ketukprojectmap/data/local/dao/KetukDaos.kt`: Menambahkan `observePendingCount(): Flow<Int>` pada seluruh 7 DAO Room untuk memantau total antrean sync secara reaktif.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/data/remote/KetukRemoteDataSource.kt` — Pembungkus Supabase Postgrest untuk seluruh 8 tabel (`profiles`, `elders`, `circle_members`, `guardians`, `activity_logs`, `notifications`, `location_logs`, `pairing_codes`) dengan idempotent `upsert` (`onConflict = "id"`) dan proteksi `BuildConfig.DEMO_MODE`.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/data/sync/NetworkMonitor.kt` — Pemantau konektivitas `ConnectivityManager.NetworkCallback` (`NET_CAPABILITY_INTERNET` & `NET_CAPABILITY_VALIDATED`) yang otomatis memicu `SyncScheduler.enqueueImmediateSync` saat transisi `false -> true`.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/data/sync/SyncScheduler.kt` — Penjadwal WorkManager `OneTimeWorkRequest` (exponential backoff, `APPEND_OR_REPLACE`) dan `PeriodicWorkRequest` tiap 15 menit dengan constraint `NetworkType.CONNECTED` (nonaktif pada `DEMO_MODE`).
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/data/sync/KetukSyncManager.kt` — Koordinator sync 2 fase (`Mutex` + `Dispatchers.IO`): Push berurutan relasional (`UserProfile -> Elder -> CircleMember & Guardian -> ActivityLog -> Notification & LocationLog`) + Pull Last-Write-Wins (`updatedAt`) yang melindungi edit lokal `PENDING_*` yang lebih baru, serta ekspos `syncUiState: StateFlow<SyncUiState>`.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/data/sync/KetukSyncWorker.kt` — `CoroutineWorker` untuk eksekusi `KetukSyncManager.syncNow()` dengan retry terbatas untuk error sementara/offline.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/data/repository/KetukRepository.kt` — Pusat Full CRUD Offline-First (Read dari Room `Flow`, Write ke Room dengan UUID client + `updatedAt` + `PENDING_*` lalu otomatis `enqueueImmediateSync`), termasuk generate/claim `pairing_codes` dan `clearLocalDataOnLogout()`.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/data/KetukAppContainer.kt` & `app/src/main/java/com/chat/ketukprojectmap/KetukApplication.kt` + registrasi `android:name=".KetukApplication"` di `app/src/main/AndroidManifest.xml`.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/ui/components/SyncStatusIndicator.kt` — Komponen reusable `SyncStatusBadge` (`SYNCED`, `SYNCING`, `PENDING`, `OFFLINE`, `ERROR`) berbasis `KetukTheme.colors` dengan `@Preview` Light & Dark Mode.
+  * `docs/CHANGELOG_HISTORY.md` & `docs/PROJECT_SUMMARY.md`: Pembaruan riwayat dan arsitektur Tahap 2 UAS.
+- Dampak ke layar/fitur/rubrik:
+  * Memenuhi inti kriteria **Offline-First & Automatic Sync (15%)** dan **MVVM Clean Architecture (8%)** siap disambungkan ke ViewModel & layar pada Tahap 3–5.
+  * Tidak ada perubahan pada layar UI existing (`ui/screens/...`), dan flavor `demo` tetap 100% terisolasi dari Supabase & WorkManager sync.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin`: BUILD SUCCESSFUL in 41s (0 errors, 0 warnings)
+
+---
+
+### [2026-12-07 01:38] Tahap 1 UAS: Fondasi Data Offline-First (Housekeeping, Migrasi Supabase + RLS, Room KSP, DataStore, & Remote DTO)
+- Alasan/permintaan: Membangun fondasi arsitektur Clean MVVM + Offline-First di branch `uas-dev` untuk Tahap 1 UAS IF570L tanpa mengubah layar UI maupun merusak flavor `demo`.
+- File diubah:
+  * `.gitignore`: Menambahkan `.kotlin/` dan menghapus tracking cache `.kotlin/sessions/kotlin-compiler-7100341000797823991.salive` dari index Git.
+  * Dihapus: `app/src/main/java/com/chat/ketukprojectmap/data/model/RiwayatSampleData.kt` (dead code tanpa referensi).
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/home/HomeViewModel.kt`: Menghapus dead code `_selectedTab`, `selectedTab`, dan `selectTab()`.
+  * Baru: `supabase/migrations/20261206183517_uas_ketuk_tables_and_indexes.sql`, `20261206183539_uas_ketuk_rls_and_helpers.sql`, `20261206183553_uas_ketuk_security_hardening.sql` — Salinan 3 migrasi yang diterapkan ke Supabase (`profiles` ditambah `email`/`updated_at`, 7 tabel baru `elders`, `circle_members`, `guardians`, `pairing_codes`, `activity_logs`, `notifications`, `location_logs`, 23 index FK/`updated_at`, fungsi helper `private.*`, trigger klaim pairing otomatis, dan RLS `TO authenticated` pada seluruh 8 tabel).
+  * `gradle/libs.versions.toml`, `build.gradle.kts`, `app/build.gradle.kts`: Menambahkan plugin KSP `2.3.6` serta dependency Room `2.8.5`, DataStore Preferences `1.3.0`, dan WorkManager `2.12.0`.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/data/local/SyncStatus.kt`, `entity/KetukEntities.kt`, `dao/KetukDaos.kt`, `KetukDatabase.kt`, `UserPreferencesDataStore.kt` — Lapisan Room SQLite Offline-First (7 entity berbasis UUID client + `syncStatus` + `updatedAt` + `isDeleted`, 7 DAO Full CRUD + sync, singleton database thread-safe) dan Jetpack DataStore Preferences.
+  * Baru: `app/src/main/java/com/chat/ketukprojectmap/data/remote/dto/KetukDtos.kt` — 8 DTO `@Serializable` (`@SerialName` snake_case) + helper konversi timestamp ISO-8601 <-> epoch millis (`minSdk 26`) + mapper dua arah `Entity <-> DTO`.
+  * `docs/PROJECT_SUMMARY.md`, `docs/CHANGELOG_HISTORY.md`: Sinkronisasi dokumentasi arsitektur dan riwayat Tahap 1 UAS.
+- Dampak ke layar/fitur/rubrik:
+  * Fondasi Offline-First & Backend UAS siap dipakai pada Tahap 2 (Repository + Sync Engine WorkManager) dengan 0 perubahan pada layar UI dan 0 celah keamanan kritis pada hasil `get_advisors` Supabase.
+  * Flavor `demo` tetap 100% utuh dan kompatibel bersama flavor `full`.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin`: BUILD SUCCESSFUL in 2m 58s (0 errors)
+
+---
+
 ### [2026-10-22 09:50] Penyeragaman Panjang Kode Verifikasi OTP 6 Digit untuk Demo dan Full
 - Alasan/permintaan: Menyesuaikan panjang kode OTP pada layar verifikasi (`VerificationViewModel.kt`) menjadi 6 digit untuk kedua build variant (`demo` dan `full`), selaras dengan konfigurasi default token autentikasi Supabase Auth. Memastikan tidak ada file/kode lain yang diubah.
 - File diubah:

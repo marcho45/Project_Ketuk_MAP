@@ -14,12 +14,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.chat.ketukprojectmap.KetukApplication
 import com.chat.ketukprojectmap.R
 import com.chat.ketukprojectmap.data.repository.AuthRepository
 import com.chat.ketukprojectmap.ui.theme.KetukTheme
@@ -27,6 +29,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private enum class SplashTarget { ONBOARDING, ROLE, HOME }
 
@@ -39,6 +42,10 @@ fun SplashScreen(
     var startAnimation by remember { mutableStateOf(false) }
     val repository = remember { AuthRepository() }
     val inPreview = LocalInspectionMode.current
+    val context = LocalContext.current
+    val appContainer = remember(context) {
+        (context.applicationContext as? KetukApplication)?.appContainer
+    }
 
     // Satu progres untuk semua elemen, supaya mulai dan selesai bersamaan
     val progress = animateFloatAsState(
@@ -55,17 +62,54 @@ fun SplashScreen(
         val target = coroutineScope {
             val minimumDelay = async { delay(2000) }
             val check = async {
-                try {
-                    when {
-                        !repository.hasSession() -> SplashTarget.ONBOARDING
-                        repository.getRole() != null -> SplashTarget.HOME
-                        else -> SplashTarget.ROLE
+                if (com.chat.ketukprojectmap.BuildConfig.DEMO_MODE) {
+                    try {
+                        when {
+                            !repository.hasSession() -> SplashTarget.ONBOARDING
+                            repository.getRole() != null -> SplashTarget.HOME
+                            else -> SplashTarget.ROLE
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        SplashTarget.ONBOARDING
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // Gagal cek (misalnya tidak ada internet): aman kembali ke awal
-                    SplashTarget.ONBOARDING
+                } else {
+                    val ketukRepo = appContainer?.repository
+                    val cachedPrefs = runCatching { ketukRepo?.getCachedUserPreferences() }.getOrNull()
+                    try {
+                        val hasRemoteSession = repository.hasSession()
+                        if (hasRemoteSession) {
+                            val role = runCatching { repository.getRole() }.getOrNull()
+                                ?: cachedPrefs?.userRole
+                            if (role != null) {
+                                launch { runCatching { ketukRepo?.syncAuthenticatedUser(roleOverride = null) } }
+                                SplashTarget.HOME
+                            } else {
+                                SplashTarget.ROLE
+                            }
+                        } else if (!cachedPrefs?.userId.isNullOrBlank()) {
+                            // Offline startup fallback: sesi tersimpan di DataStore
+                            if (!cachedPrefs?.userRole.isNullOrBlank()) {
+                                SplashTarget.HOME
+                            } else {
+                                SplashTarget.ROLE
+                            }
+                        } else {
+                            SplashTarget.ONBOARDING
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Offline fallback jika cek jaringan gagal
+                        when {
+                            !cachedPrefs?.userId.isNullOrBlank() && !cachedPrefs?.userRole.isNullOrBlank() ->
+                                SplashTarget.HOME
+                            !cachedPrefs?.userId.isNullOrBlank() ->
+                                SplashTarget.ROLE
+                            else -> SplashTarget.ONBOARDING
+                        }
+                    }
                 }
             }
             minimumDelay.await()

@@ -1,7 +1,9 @@
 package com.chat.ketukprojectmap.ui.screens.verification
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.chat.ketukprojectmap.KetukApplication
 import com.chat.ketukprojectmap.data.repository.AuthRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -26,8 +28,11 @@ data class VerificationUiState(
 }
 
 class VerificationViewModel(
+    application: Application
+) : AndroidViewModel(application) {
+
     private val repository: AuthRepository = AuthRepository()
-) : ViewModel() {
+    private val ketukRepository = (application as? KetukApplication)?.appContainer?.repository
 
     private val _uiState = MutableStateFlow(VerificationUiState())
     val uiState: StateFlow<VerificationUiState> = _uiState.asStateFlow()
@@ -57,6 +62,9 @@ class VerificationViewModel(
             _uiState.update { it.copy(isLoading = true, errorMessage = null, infoMessage = null) }
             try {
                 repository.verifySignupCode(email, state.code)
+                if (!com.chat.ketukprojectmap.BuildConfig.DEMO_MODE) {
+                    runCatching { ketukRepository?.syncAuthenticatedUser() }
+                }
                 _uiState.update { it.copy(isLoading = false) }
                 onSuccess()
             } catch (e: CancellationException) {

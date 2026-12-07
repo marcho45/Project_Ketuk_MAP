@@ -19,6 +19,6 @@ class ExampleInstrumentedTest {
     fun useAppContext() {
         // Context of the app under test.
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("com.chat.ketukprojectmap", appContext.packageName)
+        assertEquals(com.chat.ketukprojectmap.BuildConfig.APPLICATION_ID, appContext.packageName)
     }
 }

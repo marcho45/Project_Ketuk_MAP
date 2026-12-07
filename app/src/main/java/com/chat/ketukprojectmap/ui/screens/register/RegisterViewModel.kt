@@ -1,7 +1,9 @@
 package com.chat.ketukprojectmap.ui.screens.register
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.chat.ketukprojectmap.KetukApplication
 import com.chat.ketukprojectmap.data.repository.AuthRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,8 +28,10 @@ data class RegisterUiState(
 )
 
 class RegisterViewModel(
+    application: Application
+) : AndroidViewModel(application) {
     private val repository: AuthRepository = AuthRepository()
-) : ViewModel() {
+    private val ketukRepository = (application as? KetukApplication)?.appContainer?.repository
     private val _uiState = MutableStateFlow(RegisterUiState())
     val uiState: StateFlow<RegisterUiState> = _uiState.asStateFlow()
 
@@ -95,6 +99,17 @@ class RegisterViewModel(
     // Dipanggil saat login Google gagal; pesannya tampil di bawah form
     fun onGoogleError(message: String) {
         _uiState.update { it.copy(error = message, isLoading = false) }
+    }
+
+    fun onGoogleSuccess(onSuccess: () -> Unit) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, error = "") }
+            if (!com.chat.ketukprojectmap.BuildConfig.DEMO_MODE) {
+                runCatching { ketukRepository?.syncAuthenticatedUser() }
+            }
+            _uiState.update { it.copy(isLoading = false) }
+            onSuccess()
+        }
     }
 
     fun signInWithGoogleDemo(onSuccess: () -> Unit) {
@@ -168,6 +183,14 @@ class RegisterViewModel(
                     fullName = state.fullName,
                     phone = state.phoneNumber
                 )
+                if (loggedIn && !com.chat.ketukprojectmap.BuildConfig.DEMO_MODE) {
+                    runCatching {
+                        ketukRepository?.syncAuthenticatedUser(
+                            fullNameOverride = state.fullName,
+                            phoneOverride = state.phoneNumber
+                        )
+                    }
+                }
                 _uiState.update { it.copy(isLoading = false) }
                 if (loggedIn) onSuccess() else onNeedVerification()
             } catch (e: CancellationException) {

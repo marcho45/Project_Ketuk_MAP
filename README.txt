@@ -15,7 +15,7 @@ berjalan 100% offline in-memory menggunakan data simulasi terpusat.
 ======================================================================
 2. ANGGOTA KELOMPOK
 ======================================================================
-1. Lintang Balakosa Ardhana (126931)
+1. Lintang Balakosa Ardhana (126968)
 2. Nanda Valeri (127234)
 3. Paulus Marchionni Sadipun (126931)
 

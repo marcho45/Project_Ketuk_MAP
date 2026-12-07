@@ -3,11 +3,13 @@ package com.chat.ketukprojectmap.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.chat.ketukprojectmap.KetukApplication
 import com.chat.ketukprojectmap.data.repository.AuthRepository
 import com.chat.ketukprojectmap.ui.screens.detail.DetailAlertScreen
 import com.chat.ketukprojectmap.ui.screens.home.HomeScreen
@@ -36,6 +38,24 @@ fun KetukNavHost() {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
     val authRepository = remember { AuthRepository() }
+    val context = LocalContext.current
+    val appContainer = remember(context) {
+        (context.applicationContext as? KetukApplication)?.appContainer
+    }
+
+    suspend fun resolveCurrentRole(): String? {
+        val remoteRole = try {
+            authRepository.getRole()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        if (remoteRole != null || com.chat.ketukprojectmap.BuildConfig.DEMO_MODE) {
+            return remoteRole
+        }
+        return runCatching { appContainer?.repository?.getCachedUserPreferences()?.userRole }.getOrNull()
+    }
 
     NavHost(
         navController = navController,
@@ -55,13 +75,7 @@ fun KetukNavHost() {
                 },
                 onNavigateToHome = {
                     scope.launch {
-                        val role = try {
-                            authRepository.getRole()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            null
-                        }
+                        val role = resolveCurrentRole()
                         navController.navigate(Routes.homeRouteForRole(role)) {
                             popUpTo(Routes.splash) { inclusive = true }
                         }
@@ -86,13 +100,7 @@ fun KetukNavHost() {
                 // Sudah punya role -> Home sesuai role, belum -> pilih role.
                 onNavigateToRole = {
                     scope.launch {
-                        val role = try {
-                            authRepository.getRole()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            null
-                        }
+                        val role = resolveCurrentRole()
                         val targetRoute = if (role != null) Routes.homeRouteForRole(role) else Routes.role
                         navController.navigate(targetRoute) {
                             if (role != null) {
@@ -161,13 +169,7 @@ fun KetukNavHost() {
                 },
                 onNavigateToHome = {
                     scope.launch {
-                        val role = try {
-                            authRepository.getRole()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            null
-                        }
+                        val role = resolveCurrentRole()
                         navController.navigate(Routes.setupRouteForRole(role)) {
                             popUpTo(0) { inclusive = true }
                         }
@@ -232,6 +234,9 @@ fun KetukNavHost() {
                 },
                 onOpenDetailAlert = { itemId ->
                     navController.navigate(Routes.detailAlert(itemId))
+                },
+                onOpenSetupElder = {
+                    navController.navigate(Routes.detailOmaOpa)
                 },
                 onLogout = {
                     navController.navigate(Routes.login) {

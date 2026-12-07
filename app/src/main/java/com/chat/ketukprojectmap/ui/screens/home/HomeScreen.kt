@@ -41,10 +41,16 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chat.ketukprojectmap.R
 import com.chat.ketukprojectmap.data.model.*
+import com.chat.ketukprojectmap.data.sync.SyncUiState
 import com.chat.ketukprojectmap.ui.screens.riwayat.RiwayatScreen
 import com.chat.ketukprojectmap.ui.screens.lokasi.LokasiScreen
 import com.chat.ketukprojectmap.ui.screens.profile.ProfileScreen
 import com.chat.ketukprojectmap.ui.components.FadeSlideIn
+import com.chat.ketukprojectmap.ui.components.ForegroundAutoSyncEffect
+import com.chat.ketukprojectmap.ui.components.KetukButton
+import com.chat.ketukprojectmap.ui.components.RequestNotificationPermissionIfNeeded
+import com.chat.ketukprojectmap.ui.components.SyncStatusBadge
+import com.chat.ketukprojectmap.ui.components.elderAvatarDrawable
 import com.chat.ketukprojectmap.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -55,10 +61,13 @@ fun HomeScreen(
     viewModel: HomeViewModel = viewModel(),
     onOpenNotifications: () -> Unit = {},
     onOpenDetailAlert: (String) -> Unit = {},
+    onOpenSetupElder: () -> Unit = {},
     onNavigateBackToRole: () -> Unit = {},
     onLogout: () -> Unit = {}
 ) {
-    val homeData by viewModel.homeData.collectAsState()
+    val isDemo = com.chat.ketukprojectmap.BuildConfig.DEMO_MODE
+    val uiState by viewModel.uiState.collectAsState()
+    val syncUiState by viewModel.syncUiState.collectAsState()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var contentVisible by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -70,9 +79,20 @@ fun HomeScreen(
         selectedTab = 0
     }
 
+    ForegroundAutoSyncEffect()
+    RequestNotificationPermissionIfNeeded()
+
     LaunchedEffect(Unit) {
         delay(100.milliseconds)
         contentVisible = true
+    }
+
+    LaunchedEffect(uiState.errorMessage) {
+        val err = uiState.errorMessage
+        if (!isDemo && !err.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(err)
+            viewModel.clearError()
+        }
     }
 
     Box(
@@ -82,14 +102,24 @@ fun HomeScreen(
     ) {
         when (selectedTab) {
             0 -> HomeContent(
-                homeData = homeData,
+                homeData = uiState.homeData,
                 contentVisible = contentVisible,
+                isLoading = !isDemo && uiState.isLoading,
+                hasElder = isDemo || uiState.hasElder,
+                elderCallName = if (isDemo) "Oma" else uiState.elderCallName,
+                unreadCount = uiState.unreadNotificationsCount,
+                syncUiState = if (isDemo) null else syncUiState,
+                latestAlertId = uiState.latestAlertId,
                 onOpenNotifications = onOpenNotifications,
                 onOpenDetailAlert = onOpenDetailAlert,
+                onOpenSetupElder = onOpenSetupElder,
                 onNavigateBackToRole = onNavigateBackToRole,
                 onQuickActionClick = { action ->
-                    scope.launch {
-                        snackbarHostState.showSnackbar("Simulasi Mockup: Aksi cepat ${action.title}")
+                    viewModel.performQuickAction(action) { message ->
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(message)
+                        }
                     }
                 },
                 onSwitchToTab = { tab -> selectedTab = tab }
@@ -129,10 +159,18 @@ fun HomeContent(
     onOpenDetailAlert: (String) -> Unit = {},
     onNavigateBackToRole: () -> Unit = {},
     onQuickActionClick: (QuickAction) -> Unit = {},
-    onSwitchToTab: (Int) -> Unit
+    onSwitchToTab: (Int) -> Unit,
+    isLoading: Boolean = false,
+    hasElder: Boolean = true,
+    elderCallName: String = "Oma",
+    unreadCount: Int = 1,
+    syncUiState: SyncUiState? = null,
+    latestAlertId: String? = "act_2",
+    onOpenSetupElder: () -> Unit = {}
 ) {
     // Ruang bawah = tinggi bottom bar (64dp) + inset navigation bar + jarak 24dp
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val colors = KetukTheme.colors
 
     Column(
         modifier = Modifier
@@ -147,9 +185,69 @@ fun HomeContent(
         FadeSlideIn(visible = contentVisible, delayMillis = 0) {
             HeaderSection(
                 userName = homeData.userName,
+                elderCallName = elderCallName,
+                unreadCount = unreadCount,
+                syncUiState = syncUiState,
                 onOpenNotifications = onOpenNotifications,
                 onNavigateBackToRole = onNavigateBackToRole
             )
+        }
+
+        if (isLoading) {
+            Spacer(modifier = Modifier.height(48.dp))
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(color = Terakota)
+            }
+            return@Column
+        }
+
+        if (!hasElder) {
+            Spacer(modifier = Modifier.height(24.dp))
+            FadeSlideIn(visible = contentVisible, delayMillis = 80) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
+                    border = BorderStroke(1.dp, colors.cardBorder),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Elderly,
+                            contentDescription = null,
+                            tint = Terakota,
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "Belum ada data Oma/Opa",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Lengkapi detail Oma/Opa terlebih dahulu agar Ketuk dapat mulai memantau aktivitas harian.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
+                        KetukButton(
+                            text = "Atur Detail Oma/Opa",
+                            onClick = onOpenSetupElder
+                        )
+                    }
+                }
+            }
+            return@Column
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -186,7 +284,8 @@ fun HomeContent(
             ElderCard(
                 elderName = homeData.elderName,
                 elderActivity = homeData.elderActivity,
-                elderStatus = homeData.elderStatus
+                elderStatus = homeData.elderStatus,
+                elderCallName = elderCallName
             )
         }
 
@@ -195,7 +294,14 @@ fun HomeContent(
         FadeSlideIn(visible = contentVisible, delayMillis = 240) {
             StatusSection(
                 statusItems = homeData.statusItems,
-                onViewDetail = { onOpenDetailAlert("act_2") }
+                onViewDetail = {
+                    val targetId = latestAlertId
+                    if (!targetId.isNullOrBlank()) {
+                        onOpenDetailAlert(targetId)
+                    } else {
+                        onSwitchToTab(1)
+                    }
+                }
             )
         }
 
@@ -224,53 +330,65 @@ fun HomeContent(
 fun HeaderSection(
     userName: String,
     onOpenNotifications: () -> Unit,
-    onNavigateBackToRole: () -> Unit = {}
+    onNavigateBackToRole: () -> Unit = {},
+    elderCallName: String = "Oma",
+    unreadCount: Int = 1,
+    syncUiState: SyncUiState? = null
 ) {
     val colors = KetukTheme.colors
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Top
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "Halo, $userName",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Oma kamu hari ini bagaimana?",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Halo, $userName",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "$elderCallName kamu hari ini bagaimana?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
 
-        Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(12.dp))
 
-        Box {
-            Surface(
-                onClick = onOpenNotifications,
-                modifier = Modifier.size(48.dp),
-                shape = RoundedCornerShape(12.dp),
-                color = colors.cardHighlight
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Image(
-                        painter = painterResource(R.drawable.nav_notifikasi),
-                        contentDescription = "Notifikasi",
-                        modifier = Modifier.size(32.dp)
+            Box {
+                Surface(
+                    onClick = onOpenNotifications,
+                    modifier = Modifier.size(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.cardHighlight
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Image(
+                            painter = painterResource(R.drawable.nav_notifikasi),
+                            contentDescription = "Notifikasi",
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
+                }
+                if (unreadCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .align(Alignment.TopEnd)
+                            .offset(x = (-4).dp, y = 4.dp)
+                            .background(Terakota, CircleShape)
                     )
                 }
             }
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .align(Alignment.TopEnd)
-                    .offset(x = (-4).dp, y = 4.dp)
-                    .background(Terakota, CircleShape)
-            )
+        }
+
+        if (syncUiState != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            SyncStatusBadge(state = syncUiState)
         }
     }
 }
@@ -279,7 +397,8 @@ fun HeaderSection(
 fun ElderCard(
     elderName: String,
     elderActivity: String,
-    elderStatus: String
+    elderStatus: String,
+    elderCallName: String = "Oma"
 ) {
     val colors = KetukTheme.colors
     Card(
@@ -296,7 +415,7 @@ fun ElderCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Image(
-                painter = painterResource(R.drawable.oma_avatar),
+                painter = painterResource(elderAvatarDrawable(elderCallName)),
                 contentDescription = null,
                 modifier = Modifier
                     .size(72.dp)
@@ -605,13 +724,31 @@ fun RecentActivitiesSection(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        Column {
-            recentActivities.forEachIndexed { index, activity ->
-                TimelineItem(
-                    activity = activity,
-                    showLine = index < recentActivities.lastIndex,
-                    onClick = { onActivityClick(activity.id) }
+        if (recentActivities.isEmpty()) {
+            val colors = KetukTheme.colors
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = colors.cardSurface),
+                border = BorderStroke(1.dp, colors.cardBorder),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            ) {
+                Text(
+                    text = "Belum ada aktivitas tercatat. Gunakan Aksi Cepat di atas untuk mencatat.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(16.dp)
                 )
+            }
+        } else {
+            Column {
+                recentActivities.forEachIndexed { index, activity ->
+                    TimelineItem(
+                        activity = activity,
+                        showLine = index < recentActivities.lastIndex,
+                        onClick = { onActivityClick(activity.id) }
+                    )
+                }
             }
         }
     }

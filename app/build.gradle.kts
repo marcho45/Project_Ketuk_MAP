@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
 }
 
 // Baca kunci rahasia dari local.properties (file ini tidak ikut di-commit)
@@ -85,6 +86,29 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
 
 
+
+    // Room (Offline-First SQLite)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+
+    // DataStore Preferences
+    implementation(libs.androidx.datastore.preferences)
+
+    // WorkManager (Background Sync)
+    implementation(libs.androidx.work.runtime.ktx)
+
+    // QR Code Generation (ZXing) & Live Scanner (CameraX + ML Kit)
+    implementation(libs.zxing.core)
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
+    implementation(libs.mlkit.barcode.scanning)
+
+    // GPS Location & Interactive OpenStreetMap (OSMDroid)
+    implementation(libs.play.services.location)
+    implementation(libs.osmdroid.android)
 
     // Supabase
     implementation(platform("io.github.jan-tennert.supabase:bom:3.2.6"))

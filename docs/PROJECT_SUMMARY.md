@@ -1,6 +1,6 @@
 # Project Summary - Ketuk Project MAP
 
-**Terakhir diperbarui:** 2026-10-21 (Tahap 4 Selesai & Perbaikan Audit UTS)
+**Terakhir diperbarui:** 2026-12-07 (Tahap 6 Final Polish UAS — Auto-Link Penjaga Lintas-Perangkat, Unit Tests 14/14 PASS, & Verifikasi 3 APK Siap Demo Video)
 
 ---
 
@@ -18,7 +18,11 @@
 ## 2. Tech Stack & Konfigurasi Build Variant (`demo` vs `full`)
 
 ### Platform & Versi Aktual (`app/build.gradle.kts` & `gradle/libs.versions.toml`)
-- **Bahasa & Build:** Kotlin `2.2.10`, AGP `9.4.1`, Compose BOM `2026.02.01`
+- **Bahasa & Build:** Kotlin `2.2.10`, AGP `9.4.1`, KSP `2.3.6`, Compose BOM `2026.02.01`
+- **Offline-First & Background:** Room `2.8.5`, DataStore Preferences `1.3.0`, WorkManager `2.12.0`
+- **Native QR & Camera (Flavor `full`):** ZXing Core `3.5.4`, CameraX `1.7.0`, ML Kit Barcode Scanning `17.3.0`
+- **Native GPS & Maps (Flavor `full`):** Google Play Services Location `21.4.0`, OSMDroid `6.1.20` (offline tile cache)
+- **Backend (Flavor `full`):** Supabase Kotlin SDK BOM `3.2.6` (`auth-kt`, `postgrest-kt`, `compose-auth`), Ktor Client Android `3.3.1`
 - **SDK:** `minSdk = 26`, `compileSdk = 37`, `targetSdk = 37`
 - **Package Name:** `com.chat.ketukprojectmap` (variant `demo`: `com.chat.ketukprojectmap.demo`)
 
@@ -38,21 +42,42 @@
 
 ```
 com.chat.ketukprojectmap/
+├── KetukApplication.kt                 # (BARU Tahap 2 UAS) Application entry point + start NetworkMonitor & Periodic Sync
 ├── MainActivity.kt
 ├── data/
+│   ├── KetukAppContainer.kt            # (BARU Tahap 2 UAS) Manual DI container singleton Room/DataStore/Sync/Repository
 │   ├── dummy/
 │   │   ├── DummyModels.kt              # Data class Elder, CircleMember, Guardian, ActivityItem, dll.
 │   │   └── DummyData.kt                # Data terpusat sesuai Figma 01-05 & 3 Akun Demo
+│   ├── local/                          # (BARU Tahap 1 UAS) Lapisan Offline-First Room & DataStore
+│   │   ├── SyncStatus.kt               # Konstanta SYNCED / PENDING_CREATE / PENDING_UPDATE / PENDING_DELETE
+│   │   ├── KetukDatabase.kt            # Singleton RoomDatabase (7 tabel)
+│   │   ├── UserPreferencesDataStore.kt # Jetpack DataStore Preferences (sesi, elder aktif, tema, sync)
+│   │   ├── entity/KetukEntities.kt     # 7 Room @Entity (client UUID, syncStatus, updatedAt, isDeleted)
+│   │   └── dao/KetukDaos.kt            # 7 Room @Dao Full CRUD + pending sync & observePendingCount
 │   ├── model/                          # Model data Home & Lokasi
 │   │   ├── HomeSampleData.kt
-│   │   ├── LokasiSampleData.kt
-│   │   └── RiwayatSampleData.kt
+│   │   └── LokasiSampleData.kt
+│   ├── nativehelper/                   # (BARU Tahap 5 UAS) Helper fitur native perangkat
+│   │   ├── LocationHelper.kt           # FusedLocationProviderClient + Geocoder
+│   │   ├── BatteryHelper.kt            # BatteryManager pembacaan baterai nyata
+│   │   ├── KetukNotificationHelper.kt  # Channel & Local Notifications Android 13+ safe
+│   │   ├── NativeIntentHelper.kt       # Intent geo: peta & tel: dialer
+│   │   └── OmaHeartbeatWorker.kt       # Periodic WorkManager (15m) baterai/GPS Oma
 │   ├── remote/
-│   │   └── SupabaseProvider.kt         # Lazy SupabaseClient (hanya diakses saat DEMO_MODE == false)
+│   │   ├── SupabaseProvider.kt         # Lazy SupabaseClient (hanya diakses saat DEMO_MODE == false)
+│   │   ├── KetukRemoteDataSource.kt    # (BARU Tahap 2 UAS) Wrapper Postgrest 8 tabel + idempotent upsert
+│   │   └── dto/KetukDtos.kt            # (BARU Tahap 1 UAS) 8 DTO @Serializable + Entity <-> DTO mappers
+│   ├── sync/                           # (BARU Tahap 2 UAS) Mesin Auto-Sync Offline-First
+│   │   ├── NetworkMonitor.kt           # ConnectivityManager.NetworkCallback + auto-trigger reconnect sync
+│   │   ├── SyncScheduler.kt            # WorkManager OneTime & Periodic (15m) connected sync scheduler
+│   │   ├── KetukSyncManager.kt         # Push FK-ordered + Pull Last-Write-Wins + reactive SyncUiState
+│   │   └── KetukSyncWorker.kt          # CoroutineWorker latar belakang
 │   └── repository/
 │       ├── AuthRepository.kt           # Interface + factory tunggal via BuildConfig.DEMO_MODE
 │       ├── SupabaseAuthRepository.kt   # Pembungkus kode Supabase Auth asli (100% utuh)
-│       └── FakeAuthRepository.kt       # Autentikasi in-memory (delay 800ms) untuk 3 akun demo
+│       ├── FakeAuthRepository.kt       # Autentikasi in-memory (delay 800ms) untuk 3 akun demo
+│       └── KetukRepository.kt          # (BARU Tahap 2 UAS) Full CRUD Offline-First Repository
 ├── navigation/
 │   ├── KetukNavHost.kt                 # NavHost lengkap dengan route Setup Wali & detail_alert/{itemId}
 │   └── Routes.kt                       # Konstanta route + helper homeRouteForRole & setupRouteForRole
@@ -62,7 +87,10 @@ com.chat.ketukprojectmap/
     │   ├── KetukButton.kt
     │   ├── KetukSecondaryButton.kt
     │   ├── KetukTextField.kt
-    │   └── StatusChip.kt
+    │   ├── StatusChip.kt
+    │   ├── SyncStatusIndicator.kt      # (BARU Tahap 2 UAS) SyncStatusBadge 5 state Light/Dark
+    │   ├── QrBitmapGenerator.kt        # (BARU Tahap 4 UAS) Generator QR ZXing + parser payload
+    │   └── KetukOsmMap.kt              # (BARU Tahap 5 UAS) Peta interaktif OSMDroid + controller + cache lokal
     ├── screens/
     │   ├── splash/SplashScreen.kt
     │   ├── onboarding/ (OnboardingScreen.kt, OnboardingViewModel.kt)
@@ -121,5 +149,10 @@ com.chat.ketukprojectmap/
 ## 6. Daftar TODO & Tahap Berikutnya
 - **Tahap 4 (Selesai):** Implementasi alur Penjaga (`GuardianHomeScreen` 3 tab: Beranda dengan banner interaktif, Lokasi dengan kontrol peta & `GuardianLocationHistoryScreen` 7 hari, serta `GuardianProfileScreen`).
 - **Tahap Audit & Perbaikan (Selesai):** Pembersihan `ic_launcher` di `mipmap-anydpi`, pemetaan ID aktivitas Beranda Wali, form live validation, `rememberSaveable` state preservation, dan proteksi fully-qualified `BuildConfig`.
-- **Tahap 5 (Berikutnya):** Pembuatan `README.txt` UTS di root project, rekaman video demo 5 menit sesuai skrip rubrik, dan pengemasan file zip tugas.
+- **Tahap 1 UAS (Selesai):** Housekeeping repo, migrasi 8 tabel Supabase + 23 index + RLS `TO authenticated`, Room Database (KSP) + DataStore + WorkManager dependency, serta Remote DTO & bidirectional mappers (`supabase/migrations/`).
+- **Tahap 2 UAS (Selesai):** `KetukRemoteDataSource` (8 tabel), mesin auto-sync (`NetworkMonitor`, `SyncScheduler`, `KetukSyncManager`, `KetukSyncWorker`), `KetukRepository` Full CRUD offline-first, `KetukAppContainer`/`KetukApplication`, dan komponen `SyncStatusBadge`.
+- **Tahap 3 UAS (Selesai):** Sesi offline startup di `SplashScreen`/`KetukNavHost`, sinkronisasi profil auth ke DataStore/Room, serta integrasi penuh Setup Wali (`DetailOmaOpa`, `CircleKeluarga`, `PilihPenjaga`) dan Core Wali (`Home`, `Riwayat`, `DetailAlert`, `Notifikasi`, `Profile`) ke `KetukRepository` + `SyncStatusBadge`.
+- **Tahap 4 UAS (Selesai):** Fitur Native QR Pairing nyata (`QrBitmapGenerator` ZXing `3.5.4`, `QrWaliScreen` polling 3 detik + `Intent.ACTION_SEND` & `ClipboardManager`, `OmaViewModel` + `ScanQrScreen` CameraX `1.7.0` + ML Kit `17.3.0` + runtime permission `CAMERA` & manual fallback).
+- **Tahap 5 UAS (Selesai):** Fitur Native #2 (`play-services-location:21.4.0`, `osmdroid-android:6.1.20`, `LocationHelper`, `BatteryHelper`, `KetukNotificationHelper`, `NativeIntentHelper`, `OmaHeartbeatWorker`, `KetukOsmMap`) serta integrasi end-to-end Offline-First pada `OmaPermissionsScreen`, `OmaPassiveScreen`, `LokasiScreen`, `GuardianHomeScreen`, `GuardianLokasiScreen`, `GuardianLocationHistoryScreen`, dan `GuardianProfileScreen`.
+- **Tahap 6 UAS (Selesai):** Migrasi auto-link Penjaga lintas-perangkat (`guardians.email` + trigger `user_id` di Supabase, Room DB v2, Empty State Penjaga + `"Segarkan Data"`), sapu bersih sisa mockup/fallback (`DetailAlertScreen`, `LoginScreen`), 14 unit test (`KetukMapperAndSyncTest`, `AuthAndValidationTest`, `ExampleUnitTest`) + perbaikan `ExampleInstrumentedTest`, serta verifikasi build `assembleDemoDebug`, `assembleFullDebug`, dan `assembleFullRelease` (0 error).
 
