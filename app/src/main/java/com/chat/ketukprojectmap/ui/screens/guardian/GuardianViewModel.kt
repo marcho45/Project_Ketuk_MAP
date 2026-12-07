@@ -60,6 +60,7 @@ data class GuardianHomeUiState(
     val guardianEmail: String = "penjaga@ketuk.app",
     val guardianPhone: String = DummyData.primaryGuardian.phone,
     val guardianDistanceText: String = "170 m",
+    val elderCallName: String = "Oma",
     val elderName: String = DummyData.defaultElder.nickname,
     val elderFullName: String = DummyData.defaultElder.fullName,
     val elderAge: Int = DummyData.defaultElder.age,
@@ -242,7 +243,7 @@ class GuardianViewModel(
                                 statusUpper == "L3" &&
                                     latestActivity?.actorId == currentUserId &&
                                     latestActivity?.status == "NEEDS_HELP" -> GuardianCheckStatus.HELP_REQUESTED
-                                statusUpper == "L3" || statusUpper == "L2" || statusUpper == "L1" -> GuardianCheckStatus.IDLE
+                                statusUpper == "L3" -> GuardianCheckStatus.IDLE
                                 else -> GuardianCheckStatus.SAFE_CONFIRMED
                             }
 
@@ -277,6 +278,7 @@ class GuardianViewModel(
                                 guardianEmail = guardianEmail,
                                 guardianPhone = guardianPhone,
                                 guardianDistanceText = distanceText,
+                                elderCallName = elder.callName.ifBlank { "Oma" },
                                 elderName = elderDisplayName,
                                 elderFullName = elder.fullName,
                                 elderAge = elder.age,

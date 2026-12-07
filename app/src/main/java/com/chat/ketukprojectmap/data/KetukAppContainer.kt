@@ -38,6 +38,7 @@ class KetukAppContainer(context: Context) {
 
     val syncManager: KetukSyncManager by lazy {
         KetukSyncManager(
+            context = appContext,
             database = database,
             remote = remoteDataSource,
             userPreferences = userPreferences,

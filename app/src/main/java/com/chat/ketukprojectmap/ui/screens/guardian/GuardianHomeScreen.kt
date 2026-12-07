@@ -40,7 +40,9 @@ import com.chat.ketukprojectmap.data.dummy.EscalationLevel
 import com.chat.ketukprojectmap.data.nativehelper.NativeIntentHelper
 import com.chat.ketukprojectmap.data.sync.SyncUiState
 import com.chat.ketukprojectmap.ui.components.FadeSlideIn
+import com.chat.ketukprojectmap.ui.components.ForegroundAutoSyncEffect
 import com.chat.ketukprojectmap.ui.components.KetukOsmMap
+import com.chat.ketukprojectmap.ui.components.RequestNotificationPermissionIfNeeded
 import com.chat.ketukprojectmap.ui.components.SyncStatusBadge
 import com.chat.ketukprojectmap.ui.theme.ErrorMerah
 import com.chat.ketukprojectmap.ui.theme.KetukTheme
@@ -87,6 +89,9 @@ fun GuardianHomeScreen(
     BackHandler(enabled = selectedTab != 0) {
         selectedTab = 0
     }
+
+    ForegroundAutoSyncEffect()
+    RequestNotificationPermissionIfNeeded()
 
     Box(
         modifier = Modifier
@@ -415,7 +420,9 @@ private fun GuardianHomeContent(
         // 2. Banner Komposit Interaktif: "Tolong ketuk pintu <elder>" + 2 Tombol
         FadeSlideIn(delayMillis = 80) {
             GuardianAlertBannerCard(
+                isDemo = isDemo,
                 elderName = elderLabel,
+                elderCallName = if (isDemo) "Oma" else uiState.elderCallName,
                 status = uiState.checkStatus,
                 onConfirmSafe = onConfirmSafe,
                 onHelpRequested = onHelpRequested
@@ -647,7 +654,9 @@ private fun GuardianHomeContent(
  */
 @Composable
 private fun GuardianAlertBannerCard(
+    isDemo: Boolean = com.chat.ketukprojectmap.BuildConfig.DEMO_MODE,
     elderName: String,
+    elderCallName: String = "Oma",
     status: GuardianCheckStatus,
     onConfirmSafe: () -> Unit,
     onHelpRequested: () -> Unit
@@ -705,8 +714,16 @@ private fun GuardianAlertBannerCard(
                     Text(
                         text = when (status) {
                             GuardianCheckStatus.IDLE -> "Tolong ketuk pintu $elderName"
-                            GuardianCheckStatus.SAFE_CONFIRMED -> "Pengecekan selesai: $elderName Aman"
-                            GuardianCheckStatus.HELP_REQUESTED -> "Bantuan darurat dilaporkan"
+                            GuardianCheckStatus.SAFE_CONFIRMED -> if (isDemo) {
+                                "Pengecekan selesai: $elderName Aman"
+                            } else {
+                                "$elderName dalam kondisi aman"
+                            }
+                            GuardianCheckStatus.HELP_REQUESTED -> if (isDemo) {
+                                "Bantuan darurat dilaporkan"
+                            } else {
+                                "Bantuan darurat dilaporkan ke keluarga"
+                            }
                         },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
@@ -718,7 +735,11 @@ private fun GuardianAlertBannerCard(
                     Text(
                         text = when (status) {
                             GuardianCheckStatus.IDLE -> "$elderName belum merespons. Bisa bantu cek ke rumahnya?"
-                            GuardianCheckStatus.SAFE_CONFIRMED -> "Terima kasih sudah mengecek langsung! Kabar baik telah dikirim ke keluarga."
+                            GuardianCheckStatus.SAFE_CONFIRMED -> if (isDemo) {
+                                "Terima kasih sudah mengecek langsung! Kabar baik telah dikirim ke keluarga."
+                            } else {
+                                "Tidak ada permintaan ketuk pintu saat ini."
+                            }
                             GuardianCheckStatus.HELP_REQUESTED -> "Peringatan darurat telah diteruskan ke keluarga dan pihak terkait."
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -728,122 +749,155 @@ private fun GuardianAlertBannerCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            // Pada mode full:
+            // - SAFE_CONFIRMED: tidak menampilkan tombol (kondisi tenang).
+            // - HELP_REQUESTED: tampilkan 1 tombol "Tandai <Oma/Opa> Sudah Aman".
+            // - IDLE (L3 aktif): tampilkan 2 tombol "<Oma/Opa> aman" & "Butuh bantuan".
+            // Pada mode demo: tetap tampilkan 2 tombol agar mudah disimulasikan.
+            if (!isDemo && status == GuardianCheckStatus.HELP_REQUESTED) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Button(
+                    onClick = onConfirmSafe,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.chipAman,
+                        contentColor = colors.textPrimary
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Tandai $elderCallName Sudah Aman",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else if (isDemo || status == GuardianCheckStatus.IDLE) {
+                Spacer(modifier = Modifier.height(14.dp))
 
-            // Baris / Kolom Tombol Aksi "Oma aman" & "Butuh bantuan"
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val fontScale = LocalDensity.current.fontScale
-                // Pada layar sempit (< 270dp di dalam kartu) atau fontScale > 1.15f, susun ke bawah agar teks utuh dan tidak terpotong
-                val stackVertically = maxWidth < 270.dp || fontScale > 1.15f
+                // Baris / Kolom Tombol Aksi "<Oma/Opa> aman" & "Butuh bantuan"
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val fontScale = LocalDensity.current.fontScale
+                    // Pada layar sempit (< 270dp di dalam kartu) atau fontScale > 1.15f, susun ke bawah agar teks utuh dan tidak terpotong
+                    val stackVertically = maxWidth < 270.dp || fontScale > 1.15f
 
-                if (stackVertically) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = onConfirmSafe,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.chipAman,
-                                contentColor = colors.textPrimary
-                            )
+                    if (stackVertically) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Oma aman",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Button(
+                                onClick = onConfirmSafe,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.chipAman,
+                                    contentColor = colors.textPrimary
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "$elderCallName aman",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Button(
+                                onClick = onHelpRequested,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.cardWali,
+                                    contentColor = Terakota
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PriorityHigh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Butuh bantuan",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Button(
+                                onClick = onConfirmSafe,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.chipAman,
+                                    contentColor = colors.textPrimary
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "$elderCallName aman",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
 
-                        Button(
-                            onClick = onHelpRequested,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.cardWali,
-                                contentColor = Terakota
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PriorityHigh,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Butuh bantuan",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = onConfirmSafe,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.chipAman,
-                                contentColor = colors.textPrimary
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Oma aman",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        Button(
-                            onClick = onHelpRequested,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.cardWali,
-                                contentColor = Terakota
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PriorityHigh,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Butuh bantuan",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Button(
+                                onClick = onHelpRequested,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.cardWali,
+                                    contentColor = Terakota
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PriorityHigh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Butuh bantuan",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }

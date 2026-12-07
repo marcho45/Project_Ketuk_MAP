@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.chat.ketukprojectmap.KetukApplication
 import com.chat.ketukprojectmap.data.dummy.DummyData
 import com.chat.ketukprojectmap.data.local.entity.ElderEntity
+import com.chat.ketukprojectmap.data.local.entity.NotificationEntity
 import com.chat.ketukprojectmap.data.nativehelper.BatteryHelper
 import com.chat.ketukprojectmap.data.nativehelper.KetukNotificationHelper
 import com.chat.ketukprojectmap.data.nativehelper.LocationHelper
@@ -14,10 +15,13 @@ import com.chat.ketukprojectmap.data.sync.SyncDisplayStatus
 import com.chat.ketukprojectmap.data.sync.SyncUiState
 import com.chat.ketukprojectmap.ui.components.QrBitmapGenerator
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -37,9 +41,11 @@ data class OmaPassiveUiState(
     val batteryPercent: Int = DummyData.defaultElder.batteryPercent,
     val lastStatusCode: String = "NORMAL",
     val lastStatusLabel: String = "KETUK Aktif",
-    val hasPairedElder: Boolean = true
+    val hasPairedElder: Boolean = true,
+    val incomingSapaNotification: NotificationEntity? = null
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class OmaViewModel(
     application: Application
 ) : AndroidViewModel(application) {
@@ -70,6 +76,7 @@ class OmaViewModel(
 
     private var currentUserId: String? = null
     private var currentElder: ElderEntity? = null
+    private var unreadSapaNotifications: List<NotificationEntity> = emptyList()
 
     init {
         if (!isDemo && repository != null) {
@@ -80,12 +87,28 @@ class OmaViewModel(
     private fun observePassiveElder() {
         val repo = repository ?: return
         viewModelScope.launch {
-            combine(repo.userPreferencesFlow, repo.observeElders()) { prefs, elders ->
+            val notificationsFlow = repo.userPreferencesFlow.flatMapLatest { prefs ->
+                val uid = prefs.userId
+                if (uid.isNullOrBlank()) flowOf(emptyList()) else repo.observeNotifications(uid)
+            }
+
+            combine(
+                repo.userPreferencesFlow,
+                repo.observeElders(),
+                notificationsFlow
+            ) { prefs, elders, notifications ->
                 currentUserId = prefs.userId
                 val elder = elders.firstOrNull { it.elderUserId == prefs.userId }
                     ?: elders.firstOrNull { it.id == prefs.activeElderId }
                     ?: elders.firstOrNull()
                 currentElder = elder
+
+                val unreadSapa = notifications.filter { notif ->
+                    !notif.isRead &&
+                        !notif.isDeleted &&
+                        (notif.level.equals("L1", ignoreCase = true) || notif.level.equals("L2", ignoreCase = true))
+                }
+                unreadSapaNotifications = unreadSapa
 
                 val battery = BatteryHelper.getBatteryPercentage(appContext)
                 val displayName = elder?.let { "${it.callName} ${it.fullName.substringBefore(' ')}".trim() }
@@ -109,10 +132,23 @@ class OmaViewModel(
                     batteryPercent = battery,
                     lastStatusCode = statusCode,
                     lastStatusLabel = statusLabel,
-                    hasPairedElder = elder != null
+                    hasPairedElder = elder != null,
+                    incomingSapaNotification = unreadSapa.firstOrNull()
                 )
             }.collect { next ->
                 _passiveState.value = next
+            }
+        }
+    }
+
+    /** Menandai seluruh notifikasi sapaan L1/L2 yang belum dibaca sebagai sudah dibaca. */
+    fun dismissSapaNotifications() {
+        val repo = repository ?: return
+        val targets = unreadSapaNotifications
+        if (targets.isEmpty()) return
+        viewModelScope.launch {
+            targets.forEach { notif ->
+                runCatching { repo.markNotificationRead(notif.id) }
             }
         }
     }
@@ -121,6 +157,26 @@ class OmaViewModel(
         if (isDemo) return
         val battery = BatteryHelper.getBatteryPercentage(appContext)
         _passiveState.update { it.copy(batteryPercent = battery) }
+        val repo = repository ?: return
+        val elder = currentElder ?: return
+        if (elder.batteryLevel != battery) {
+            viewModelScope.launch {
+                runCatching {
+                    repo.createOrUpdateElder(
+                        id = elder.id,
+                        waliId = elder.waliId,
+                        elderUserId = elder.elderUserId ?: currentUserId,
+                        callName = elder.callName,
+                        fullName = elder.fullName,
+                        age = elder.age,
+                        address = elder.address,
+                        batteryLevel = battery,
+                        lastStatus = elder.lastStatus,
+                        lastActiveAt = System.currentTimeMillis()
+                    )
+                }
+            }
+        }
     }
 
     fun startHeartbeat() {
@@ -283,6 +339,10 @@ class OmaViewModel(
                     )
                 }
 
+                unreadSapaNotifications.forEach { notif ->
+                    runCatching { repo.markNotificationRead(notif.id) }
+                }
+
                 _passiveState.update { it.copy(isSubmitting = false, batteryPercent = battery) }
                 onFeedback("Kabar \"Saya baik-baik saja\" tersimpan & dikirim ke Wali")
             } catch (e: CancellationException) {
@@ -368,6 +428,10 @@ class OmaViewModel(
                     body = "Peringatan darurat dari $elderLabel sudah dicatat & dikirim ke Wali dan Penjaga.",
                     isUrgent = true
                 )
+
+                unreadSapaNotifications.forEach { notif ->
+                    runCatching { repo.markNotificationRead(notif.id) }
+                }
 
                 _passiveState.update { it.copy(isSubmitting = false, batteryPercent = battery) }
                 onFeedback("Permintaan bantuan darurat (L3) tersimpan & dikirim ke Wali!")

@@ -65,6 +65,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chat.ketukprojectmap.R
 import com.chat.ketukprojectmap.data.dummy.DummyData
 import com.chat.ketukprojectmap.ui.components.FadeSlideIn
+import com.chat.ketukprojectmap.ui.components.ForegroundAutoSyncEffect
 import com.chat.ketukprojectmap.ui.components.KetukButton
 import com.chat.ketukprojectmap.ui.components.KetukDarkModeCard
 import com.chat.ketukprojectmap.ui.components.KetukLogoutButton
@@ -1483,10 +1484,16 @@ fun OmaPassiveScreen(
     var showLogoutDialog by rememberSaveable { mutableStateOf(false) }
 
     // Jadwalkan heartbeat berkala & segarkan pembacaan baterai nyata di flavor full
+    ForegroundAutoSyncEffect()
+
     LaunchedEffect(isDemo) {
         if (!isDemo) {
             omaViewModel.refreshBattery()
             omaViewModel.startHeartbeat()
+            while (true) {
+                delay(15_000L)
+                omaViewModel.refreshBattery()
+            }
         }
     }
 
@@ -1912,6 +1919,126 @@ fun OmaPassiveScreen(
             Spacer(modifier = Modifier.height(24.dp))
         }
 
+        // DIALOG POP-UP SAPAAN L1/L2 DARI KELUARGA (khusus flavor full)
+        val incomingSapa = if (isDemo) null else passiveState.incomingSapaNotification
+        if (incomingSapa != null) {
+            AlertDialog(
+                onDismissRequest = { omaViewModel.dismissSapaNotifications() },
+                containerColor = colors.cardSurface,
+                icon = {
+                    Surface(
+                        shape = CircleShape,
+                        color = Terakota.copy(alpha = 0.16f),
+                        modifier = Modifier.size(56.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsActive,
+                                contentDescription = null,
+                                tint = Terakota,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                    }
+                },
+                title = {
+                    Text(
+                        text = incomingSapa.title.ifBlank { "Keluarga Menyapa Kamu" },
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                text = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = incomingSapa.body.ifBlank {
+                                "Keluarga menanyakan kabarmu. Ketuk tombol di bawah ya!"
+                            },
+                            fontSize = 16.sp,
+                            lineHeight = 23.sp,
+                            color = colors.textSecondary,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        Button(
+                            onClick = {
+                                omaViewModel.dismissSapaNotifications()
+                                omaViewModel.reportSafe { showFeedback(it) }
+                            },
+                            enabled = !passiveState.isSubmitting,
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accentGreen),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = colors.onAccent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Saya baik-baik saja",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onAccent
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                omaViewModel.dismissSapaNotifications()
+                                omaViewModel.reportNeedHelp { showFeedback(it) }
+                            },
+                            enabled = !passiveState.isSubmitting,
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = Terakota),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VolunteerActivism,
+                                contentDescription = null,
+                                tint = colors.onAccent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Saya butuh bantuan",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onAccent
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = { omaViewModel.dismissSapaNotifications() }
+                    ) {
+                        Text(
+                            text = "Tutup",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textSecondary
+                        )
+                    }
+                }
+            )
+        }
+
         // DIALOG KONFIRMASI KELUAR
         if (showLogoutDialog) {
             AlertDialog(
@@ -1923,7 +2050,7 @@ fun OmaPassiveScreen(
                 containerColor = colors.cardSurface,
                 title = {
                     Text(
-                        text = "Keluar dari Akun Oma?",
+                        text = "Keluar dari Akun $sapaanOma?",
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary
                     )

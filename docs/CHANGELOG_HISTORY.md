@@ -1,3 +1,83 @@
+### [2026-12-07 07:37] Penyempurnaan UX Akhir: Banner Ketuk Pintu Penjaga Berbasis L3 & Runtime Permission `POST_NOTIFICATIONS` Wali/Penjaga
+- Alasan/permintaan: Menyempurnakan perilaku banner ketuk pintu Penjaga agar hanya menampilkan tombol aksi saat eskalasi `L3` aktif (`IDLE`) dan tombol tunggal `"Tandai <Oma/Opa> Sudah Aman"` saat `HELP_REQUESTED`, memastikan auto-sync baterai Oma tiap 15 detik, serta meminta izin runtime `POST_NOTIFICATIONS` pada Android 13+ di layar Wali & Penjaga (khusus flavor `full`, tanpa merusak flavor `demo`).
+- File diubah:
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/guardian/GuardianViewModel.kt`: `GuardianCheckStatus.IDLE` kini hanya aktif ketika `elder.lastStatus == "L3"` (selain itu `SAFE_CONFIRMED`).
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/guardian/GuardianHomeScreen.kt`: Memperbarui `GuardianAlertBannerCard` pada flavor `full`: `IDLE` menampilkan 2 tombol (`"$elderCallName aman"` & `"Butuh bantuan"`), `SAFE_CONFIRMED` menampilkan kartu hijau tenang tanpa tombol (`"$elderName dalam kondisi aman"` / *"Tidak ada permintaan ketuk pintu saat ini."*), dan `HELP_REQUESTED` menampilkan 1 tombol `"Tandai $elderCallName Sudah Aman"`. Memasang `RequestNotificationPermissionIfNeeded()`.
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/components/SyncStatusIndicator.kt` & `HomeScreen.kt`: Menambahkan helper composable `RequestNotificationPermissionIfNeeded()` (Android 13+ `POST_NOTIFICATIONS` via `ActivityResultContracts.RequestPermission()`) dan memasangnya di `HomeScreen` (Wali) serta `GuardianHomeScreen` (Penjaga).
+  * `docs/CHANGELOG_HISTORY.md`: Pencatatan perubahan.
+- Dampak ke layar/fitur/rubrik:
+  * Pengalaman Penjaga & Wali pada Android 13/14/15 jauh lebih rapi dan responsif: permintaan ketuk pintu hilang otomatis setelah dikonfirmasi aman, dan izin pop-up notifikasi langsung diminta saat layar utama dibuka.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin testFullDebugUnitTest`: **BUILD SUCCESSFUL in 1m 14s** (0 errors, 0 warnings; 14/14 unit test PASS).
+
+---
+
+### [2026-12-07 07:22] Auto-Sync Persen Baterai HP Oma Tiap 15 Detik Saat Berubah
+- Alasan/permintaan: Memperbarui `ElderEntity.batteryLevel` dan `lastActiveAt` ke Room -> auto-sync Supabase secara otomatis ketika persen baterai perangkat Oma berubah di foreground tanpa menunggu interval 15 menit WorkManager (khusus flavor `full`, tanpa merusak flavor `demo`).
+- File diubah:
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/oma/OmaViewModel.kt`: Di `refreshBattery()`, bila `currentElder != null && currentElder.batteryLevel != battery`, menyimpan pembaruan `batteryLevel` dan `lastActiveAt` ke Room via `repository.createOrUpdateElder(...)` (mempertahankan seluruh field `currentElder` lainnya).
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/oma/OmaScreens.kt`: Di `OmaPassiveScreen`, memanggil `omaViewModel.refreshBattery()` di dalam loop `LaunchedEffect(isDemo)` tiap 15 detik selama layar aktif.
+  * `docs/CHANGELOG_HISTORY.md`: Pencatatan perubahan.
+- Dampak ke layar/fitur/rubrik:
+  * Perubahan persen baterai HP Oma/Opa langsung tersimpan dan ter-sync ke Supabase sehingga tampil cepat di Beranda & Profil Wali.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin testFullDebugUnitTest`: **BUILD SUCCESSFUL in 1m 32s** (0 errors, 0 warnings; 14/14 unit test PASS).
+
+---
+
+### [2026-12-07 07:19] Pop-up Sapaan L1 In-App Ramah Lansia, Heads-Up Notification L1/L3, & Sinkronisasi Migrasi Fan-Out Sapaan
+- Alasan/permintaan: Menambahkan pop-up AlertDialog berhuruf besar & ramah lansia di `OmaPassiveScreen` saat notifikasi sapaan L1/L2 belum dibaca masuk dari keluarga, meningkatkan notifikasi L1 ke channel `IMPORTANCE_HIGH` (heads-up banner), serta menyinkronkan migrasi `uas_ketuk_fix_notifications_select_rls_and_sapa_oma_fanout` ke `supabase/migrations/` (khusus flavor `full`, tanpa merusak flavor `demo`).
+- File diubah:
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/oma/OmaViewModel.kt`: Mengamati `observeNotifications(userId)` via `flatMapLatest`, mengekspos `incomingSapaNotification: NotificationEntity?` (unread L1/L2 terbaru), menambahkan `dismissSapaNotifications()`, serta otomatis menandai seluruh notifikasi sapaan L1/L2 sebagai dibaca saat `reportSafe()` atau `reportNeedHelp()` dipanggil.
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/screens/oma/OmaScreens.kt`: Menampilkan `AlertDialog` pop-up sapaan berhuruf besar di `OmaPassiveScreen` (khusus `!BuildConfig.DEMO_MODE`) dengan tombol hijau besar `"Saya baik-baik saja"`, tombol Terakota besar `"Saya butuh bantuan"`, dan tombol `"Tutup"`.
+  * `app/src/main/java/com/chat/ketukprojectmap/data/sync/KetukSyncManager.kt`: Memicu `KetukNotificationHelper.showAlertNotification(..., isUrgent = level L3 || L1)` agar Sapaan L1 juga tampil sebagai heads-up banner.
+  * Baru: `supabase/migrations/20261207001254_uas_ketuk_fix_notifications_select_rls_and_sapa_oma_fanout.sql`.
+  * `docs/CHANGELOG_HISTORY.md`: Pencatatan perubahan.
+- Dampak ke layar/fitur/rubrik:
+  * Saat Wali menekan `"Sapa Oma/Opa"` (L1), perangkat Oma/Opa menampilkan heads-up banner Android sekaligus pop-up dialog berhuruf besar di dalam aplikasi yang dapat langsung dijawab dengan satu ketukan.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin testFullDebugUnitTest`: **BUILD SUCCESSFUL in 1m 17s** (0 errors, 0 warnings; 14/14 unit test PASS).
+
+---
+
+### [2026-12-07 07:05] Foreground Auto-Sync (6 Detik), Pop-up Notifikasi Lintas-Device, & Sinkronisasi Migrasi Hotfix Supabase
+- Alasan/permintaan: Menambahkan auto-refresh ringan tiap 6 detik saat layar utama aktif (Wali, Penjaga, Oma) + tap-to-sync pada `SyncStatusBadge`, memicu Android Local Notification saat notifikasi baru masuk dari perangkat lain, serta menyinkronkan salinan 3 migrasi hotfix RLS/fan-out dari Supabase ke `supabase/migrations/` (khusus flavor `full`, tanpa merusak flavor `demo`).
+- File diubah:
+  * `app/src/main/java/com/chat/ketukprojectmap/ui/components/SyncStatusIndicator.kt`: Menambahkan `ForegroundAutoSyncEffect(intervalMillis = 6_000L)` (aktif hanya saat `!BuildConfig.DEMO_MODE` & `networkMonitor.isOnline.value == true`, otomatis berhenti saat keluar layar) serta aksi klik + ikon `Refresh` kecil pada `SyncStatusBadge` untuk memicu `triggerSyncNow()` secara instan.
+  * `HomeScreen.kt`, `GuardianHomeScreen.kt`, & `OmaScreens.kt` (`OmaPassiveScreen`): Memasang `ForegroundAutoSyncEffect()`.
+  * `KetukAppContainer.kt` & `KetukSyncManager.kt`: Meneruskan `appContext` ke `KetukSyncManager` dan memanggil `KetukNotificationHelper.showAlertNotification(...)` di `pullRemoteUpdates()` untuk setiap notifikasi baru dari Supabase yang belum ada di Room (`local == null && !isRead && !isDeleted`, dengan `isUrgent = level.equals("L3", true)` dan ID unik `incoming.id.hashCode()`).
+  * Baru (`supabase/migrations/`):
+    - `20261206234902_uas_ketuk_fix_upsert_rls_elders_notifications.sql`
+    - `20261206235217_uas_ketuk_fix_elders_select_rls_for_upsert.sql`
+    - `20261207000228_uas_ketuk_fix_all_roles_upsert_rls_and_notif_fanout.sql`
+  * `docs/CHANGELOG_HISTORY.md`: Pencatatan perubahan.
+- Dampak ke layar/fitur/rubrik:
+  * Pembaruan status dan notifikasi lintas-device (Wali ↔ Oma/Opa ↔ Penjaga) kini muncul otomatis sebagai pop-up notifikasi Android dalam ~6 detik saat layar utama aktif, dan dapat disegarkan instan dengan mengetuk `SyncStatusBadge`.
+  * Repositori Git kini 100% sinkron dengan seluruh 7 migrasi aktif di Supabase.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin testFullDebugUnitTest`: **BUILD SUCCESSFUL in 1m 5s** (0 errors, 0 warnings; 14/14 unit test PASS).
+
+---
+
+### [2026-12-07 06:26] Perbaikan Kecil UAS: Dinamisasi Panggilan "Oma"/"Opa" (`callName`) & Pembersihan Room Saat Pergantian Akun
+- Alasan/permintaan: Menyelaraskan seluruh teks statis `"Oma"` pada flavor `full` agar dinamis mengikuti `ElderEntity.callName` (`"Oma"` / `"Opa"`), serta mencegah record `PENDING_*` akun lama di Room memicu error RLS (`403`) atau FK (`409`) saat pergantian user tanpa logout/clear storage.
+- File diubah:
+  * `app/src/main/java/com/chat/ketukprojectmap/data/repository/KetukRepository.kt`: Di `syncAuthenticatedUser()`, membersihkan seluruh tabel Room (`database.clearAllTables()`) dan mereset `activeElderId` di `UserPreferencesDataStore` apabila `cached.userId != null && cached.userId != userId`, serta menghindari fallback metadata dari sesi user lama.
+  * `HomeViewModel.kt` & `HomeScreen.kt`: Menambahkan `elderCallName` ke `HomeUiState` untuk subjudul `"$elderCallName kamu hari ini bagaimana?"`, quick action `"Sapa $callName"`, dan `"Catat pemantauan harian $callName"`.
+  * `DetailAlertViewModel.kt` & `DetailAlertScreen.kt`: Menambahkan `elderCallName` untuk tombol `"Telepon $callName"` dan `"Konfirmasi $callName Aman"`.
+  * `LokasiViewModel.kt` & `LokasiScreen.kt`: Menambahkan `elderCallName` untuk tombol `"Hubungi $elderCallName"` dan content description `"Pusatkan ke lokasi $elderCallName"`.
+  * `GuardianViewModel.kt` & `GuardianHomeScreen.kt`: Menambahkan `elderCallName` untuk tombol banner `"$elderCallName aman"` (layout vertikal & horizontal).
+  * `RiwayatViewModel.kt` & `RiwayatScreen.kt`: Menambahkan `elderCallName` untuk placeholder dialog catat aktivitas (`"Mis. $elderCallName minum obat pagi"`).
+  * `OmaScreens.kt` & `WaliSetupScreens.kt`: Menggunakan `$sapaanOma` pada dialog `"Keluar dari Akun $sapaanOma?"` dan `$elderCallLabel` pada instruksi `QrWaliScreen`.
+  * `docs/CHANGELOG_HISTORY.md`: Pencatatan perubahan.
+- Dampak ke layar/fitur/rubrik:
+  * Pilihan **Opa** atau **Oma** di `DetailOmaOpaScreen` kini tercermin konsisten di seluruh layar Wali, Oma/Opa, dan Penjaga pada flavor `full`, sementara flavor `demo` tetap 100% utuh.
+  * Login/registrasi akun baru setelah akun sebelumnya dihapus tidak lagi terblokir oleh antrean sync Room milik user lama.
+- Hasil build/lint:
+  * `./gradlew compileDemoDebugKotlin compileFullDebugKotlin testFullDebugUnitTest`: **BUILD SUCCESSFUL in 3m 37s** (0 errors, 0 warnings; 14/14 unit test PASS).
+
+---
+
 ### [2026-12-07 03:53] Tahap 6 UAS: Final Polish — Auto-Link Penjaga Lintas-Perangkat, Sapu Bersih Mockup, Unit & Instrumented Tests, dan Build Verifikasi 3 APK
 - Alasan/permintaan: Menyelesaikan final polish UAS IF570L agar akun Penjaga lintas-perangkat otomatis tertaut ke data Oma/Wali (lolos RLS `can_access_elder`), menyapu bersih sisa fallback/mockup di flavor `full`, menambahkan unit test & memperbaiki instrumented test lintas-flavor, serta memverifikasi build APK `demoDebug`, `fullDebug`, dan `fullRelease`.
 - File diubah:

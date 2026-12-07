@@ -376,7 +376,7 @@ fun DetailAlertScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Telepon Oma",
+                                text = "Telepon ${if (isDemo) "Oma" else uiState.elderCallName}",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.onAccent
@@ -416,7 +416,7 @@ fun DetailAlertScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Konfirmasi Oma Aman",
+                                text = "Konfirmasi ${if (isDemo) "Oma" else uiState.elderCallName} Aman",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.onAccent

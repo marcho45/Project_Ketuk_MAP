@@ -1,9 +1,11 @@
 package com.chat.ketukprojectmap.data.sync
 
+import android.content.Context
 import android.util.Log
 import com.chat.ketukprojectmap.data.local.KetukDatabase
 import com.chat.ketukprojectmap.data.local.SyncStatus
 import com.chat.ketukprojectmap.data.local.UserPreferencesDataStore
+import com.chat.ketukprojectmap.data.nativehelper.KetukNotificationHelper
 import com.chat.ketukprojectmap.data.remote.KetukRemoteDataSource
 import com.chat.ketukprojectmap.data.remote.dto.toDto
 import com.chat.ketukprojectmap.data.remote.dto.toEntity
@@ -54,11 +56,13 @@ sealed interface SyncResult {
  *   dan `local.updatedAt > remote.updatedAt` dipertahankan agar edit offline terbaru tidak tertimpa.
  */
 class KetukSyncManager(
+    context: Context,
     private val database: KetukDatabase,
     private val remote: KetukRemoteDataSource,
     private val userPreferences: UserPreferencesDataStore,
     private val networkMonitor: NetworkMonitor
 ) {
+    private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncMutex = Mutex()
 
@@ -280,13 +284,24 @@ class KetukSyncManager(
             }
         }
 
-        // 3. Notifications untuk user aktif
+        // 3. Notifications untuk user aktif + pop-up Android Local Notification untuk notif baru lintas-device
         val notificationDao = database.notificationDao()
         for (dto in remote.fetchNotifications(userId)) {
             val incoming = dto.toEntity(SyncStatus.SYNCED)
             val local = notificationDao.getById(incoming.id)
+            val isNewUnreadFromRemote = local == null && !incoming.isRead && !incoming.isDeleted
             if (local == null || !shouldKeepLocal(local.syncStatus, local.updatedAt, incoming.updatedAt)) {
                 notificationDao.upsert(incoming)
+            }
+            if (isNewUnreadFromRemote) {
+                KetukNotificationHelper.showAlertNotification(
+                    context = appContext,
+                    title = incoming.title.ifBlank { "Notifikasi Ketuk" },
+                    body = incoming.body.ifBlank { incoming.title },
+                    isUrgent = incoming.level.equals("L3", ignoreCase = true) ||
+                        incoming.level.equals("L1", ignoreCase = true),
+                    notificationId = incoming.id.hashCode()
+                )
             }
         }
     }

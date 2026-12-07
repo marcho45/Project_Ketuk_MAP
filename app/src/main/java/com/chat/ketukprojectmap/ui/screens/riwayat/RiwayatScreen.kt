@@ -272,7 +272,7 @@ fun RiwayatScreen(
                         value = newTitle,
                         onValueChange = { newTitle = it.take(80) },
                         label = { Text("Judul aktivitas") },
-                        placeholder = { Text("Mis. Oma minum obat pagi") },
+                        placeholder = { Text("Mis. ${uiState.elderCallName} minum obat pagi") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )

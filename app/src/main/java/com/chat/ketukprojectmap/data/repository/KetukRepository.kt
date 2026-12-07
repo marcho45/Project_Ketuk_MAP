@@ -524,6 +524,15 @@ class KetukRepository(
         val cached = userPreferences.userPreferencesFlow.first()
 
         val userId = authUser?.id ?: cached.userId ?: return@withContext
+
+        // Cegah data akun lama di Room memblokir sync akun baru (error RLS 403 / FK 409)
+        val isUserSwitched = cached.userId != null && cached.userId != userId
+        if (isUserSwitched) {
+            database.clearAllTables()
+            userPreferences.setActiveElderId(null)
+        }
+        val effectiveCached = if (isUserSwitched) null else cached
+
         val metaFullName = authUser?.userMetadata?.get("full_name")?.jsonPrimitive?.contentOrNull
             ?: authUser?.userMetadata?.get("name")?.jsonPrimitive?.contentOrNull
         val metaPhone = authUser?.userMetadata?.get("phone")?.jsonPrimitive?.contentOrNull
@@ -531,21 +540,21 @@ class KetukRepository(
         val remoteProfile = runCatching { remote.fetchProfile(userId) }.getOrNull()
         val localProfile = database.userProfileDao().getById(userId)
 
-        val resolvedEmail = authUser?.email ?: remoteProfile?.email ?: localProfile?.email ?: cached.userEmail
+        val resolvedEmail = authUser?.email ?: remoteProfile?.email ?: localProfile?.email ?: effectiveCached?.userEmail
         val resolvedName = fullNameOverride?.trim()?.ifBlank { null }
             ?: remoteProfile?.fullName?.ifBlank { null }
             ?: metaFullName?.ifBlank { null }
             ?: localProfile?.fullName
-            ?: cached.userName
+            ?: effectiveCached?.userName
         val resolvedPhone = phoneOverride?.trim()?.ifBlank { null }
             ?: remoteProfile?.phone?.ifBlank { null }
             ?: metaPhone?.ifBlank { null }
             ?: localProfile?.phone
-            ?: cached.userPhoneOrNull()
+            ?: effectiveCached?.userPhoneOrNull()
         val resolvedRole = roleOverride
             ?: remoteProfile?.role
             ?: localProfile?.role
-            ?: cached.userRole
+            ?: effectiveCached?.userRole
 
         val hasLocalOverride = roleOverride != null || fullNameOverride != null || phoneOverride != null
         val now = System.currentTimeMillis()

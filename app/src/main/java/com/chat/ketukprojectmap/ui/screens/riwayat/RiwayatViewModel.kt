@@ -32,6 +32,7 @@ data class RiwayatUiState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val hasActiveElder: Boolean = true,
+    val elderCallName: String = "Oma",
     val selectedFilter: RiwayatFilter = RiwayatFilter.SEMUA,
     val items: List<ActivityItem> = DummyData.initialActivities
 )
@@ -96,6 +97,7 @@ class RiwayatViewModel(
                     isLoading = false,
                     errorMessage = _uiState.value.errorMessage,
                     hasActiveElder = elder != null,
+                    elderCallName = elder?.callName?.ifBlank { null } ?: "Oma",
                     selectedFilter = filter,
                     items = filtered
                 )

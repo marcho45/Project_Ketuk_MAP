@@ -46,7 +46,9 @@ import com.chat.ketukprojectmap.ui.screens.riwayat.RiwayatScreen
 import com.chat.ketukprojectmap.ui.screens.lokasi.LokasiScreen
 import com.chat.ketukprojectmap.ui.screens.profile.ProfileScreen
 import com.chat.ketukprojectmap.ui.components.FadeSlideIn
+import com.chat.ketukprojectmap.ui.components.ForegroundAutoSyncEffect
 import com.chat.ketukprojectmap.ui.components.KetukButton
+import com.chat.ketukprojectmap.ui.components.RequestNotificationPermissionIfNeeded
 import com.chat.ketukprojectmap.ui.components.SyncStatusBadge
 import com.chat.ketukprojectmap.ui.theme.*
 import kotlinx.coroutines.delay
@@ -76,6 +78,9 @@ fun HomeScreen(
         selectedTab = 0
     }
 
+    ForegroundAutoSyncEffect()
+    RequestNotificationPermissionIfNeeded()
+
     LaunchedEffect(Unit) {
         delay(100.milliseconds)
         contentVisible = true
@@ -100,6 +105,7 @@ fun HomeScreen(
                 contentVisible = contentVisible,
                 isLoading = !isDemo && uiState.isLoading,
                 hasElder = isDemo || uiState.hasElder,
+                elderCallName = if (isDemo) "Oma" else uiState.elderCallName,
                 unreadCount = uiState.unreadNotificationsCount,
                 syncUiState = if (isDemo) null else syncUiState,
                 latestAlertId = uiState.latestAlertId,
@@ -155,6 +161,7 @@ fun HomeContent(
     onSwitchToTab: (Int) -> Unit,
     isLoading: Boolean = false,
     hasElder: Boolean = true,
+    elderCallName: String = "Oma",
     unreadCount: Int = 1,
     syncUiState: SyncUiState? = null,
     latestAlertId: String? = "act_2",
@@ -177,6 +184,7 @@ fun HomeContent(
         FadeSlideIn(visible = contentVisible, delayMillis = 0) {
             HeaderSection(
                 userName = homeData.userName,
+                elderCallName = elderCallName,
                 unreadCount = unreadCount,
                 syncUiState = syncUiState,
                 onOpenNotifications = onOpenNotifications,
@@ -321,6 +329,7 @@ fun HeaderSection(
     userName: String,
     onOpenNotifications: () -> Unit,
     onNavigateBackToRole: () -> Unit = {},
+    elderCallName: String = "Oma",
     unreadCount: Int = 1,
     syncUiState: SyncUiState? = null
 ) {
@@ -340,7 +349,7 @@ fun HeaderSection(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Oma kamu hari ini bagaimana?",
+                    text = "$elderCallName kamu hari ini bagaimana?",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )

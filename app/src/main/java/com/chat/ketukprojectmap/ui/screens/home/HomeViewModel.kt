@@ -33,6 +33,7 @@ data class HomeUiState(
     val errorMessage: String? = null,
     val hasElder: Boolean = true,
     val activeElderId: String? = null,
+    val elderCallName: String = "Oma",
     val unreadNotificationsCount: Int = 1,
     val latestAlertId: String? = "act_2",
     val homeData: HomeData = HomeSampleData.homeData
@@ -137,6 +138,7 @@ class HomeViewModel(
                     errorMessage = _uiState.value.errorMessage,
                     hasElder = elder != null,
                     activeElderId = elder?.id,
+                    elderCallName = elder?.callName?.ifBlank { null } ?: "Oma",
                     unreadNotificationsCount = unreadCount,
                     latestAlertId = latestAlert?.id,
                     homeData = mappedHomeData
@@ -234,8 +236,9 @@ class HomeViewModel(
         elder: ElderEntity?,
         activities: List<ActivityLogEntity>
     ): HomeData {
+        val callName = elder?.callName?.ifBlank { null } ?: "Oma"
         val elderLabel = if (elder != null) {
-            "${elder.callName} ${elder.fullName.substringBefore(' ')}".trim()
+            "$callName ${elder.fullName.substringBefore(' ')}".trim()
         } else {
             "Oma/Opa"
         }
@@ -292,11 +295,11 @@ class HomeViewModel(
                 QuickAction(
                     type = QuickActionType.AKTIVITAS,
                     title = "Cek Harian",
-                    description = "Catat pemantauan harian Oma/Opa"
+                    description = "Catat pemantauan harian $callName"
                 ),
                 QuickAction(
                     type = QuickActionType.SAPA,
-                    title = "Sapa Oma",
+                    title = "Sapa $callName",
                     description = "Kirim sapaan L1 ke perangkat"
                 ),
                 QuickAction(

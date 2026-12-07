@@ -28,6 +28,7 @@ data class DetailAlertUiState(
     val isUpdating: Boolean = false,
     val errorMessage: String? = null,
     val item: ActivityItem? = null,
+    val elderCallName: String = "Oma",
     val elderDisplayName: String = DummyData.defaultElder.nickname,
     val elderFullName: String = DummyData.defaultElder.fullName,
     val elderAge: Int = DummyData.defaultElder.age,
@@ -99,6 +100,7 @@ class DetailAlertViewModel(
                     isUpdating = _uiState.value.isUpdating,
                     errorMessage = _uiState.value.errorMessage,
                     item = activity?.toUiItem(),
+                    elderCallName = elder?.callName?.ifBlank { null } ?: "Oma",
                     elderDisplayName = elder?.let { "${it.callName} ${it.fullName.substringBefore(' ')}".trim() }
                         ?: "Oma/Opa",
                     elderFullName = elder?.fullName ?: "-",

@@ -1092,6 +1092,12 @@ fun QrWaliScreen(
         BackHandler(enabled = true) { /* no-op: abaikan back selama loading pairing */ }
         LoadingPairingWaliContent()
     } else {
+        val elderCallLabel = if (isDemo) {
+            "Oma/Opa"
+        } else {
+            uiState.activeElder?.callName?.ifBlank { null } ?: "Oma/Opa"
+        }
+
         Scaffold(
             containerColor = colors.screenBackground,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
@@ -1121,7 +1127,7 @@ fun QrWaliScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Arahkan QR ke HP Oma/Opa untuk menghubungkan perangkat",
+                                text = "Arahkan QR ke HP $elderCallLabel untuk menghubungkan perangkat",
                                 fontSize = 12.sp,
                                 color = colors.textPrimary.copy(alpha = 0.8f)
                             )
@@ -1287,7 +1293,7 @@ fun QrWaliScreen(
                                         text = if (isExpired) {
                                             "Kode kedaluwarsa. Tekan Buat Kode Baru."
                                         } else {
-                                            "Berlaku 15 menit \u2022 Menunggu pemindaian dari HP Oma/Opa..."
+                                            "Berlaku 15 menit \u2022 Menunggu pemindaian dari HP $elderCallLabel..."
                                         },
                                         fontSize = 11.sp,
                                         color = if (isExpired) MaterialTheme.colorScheme.error else colors.textSecondary,

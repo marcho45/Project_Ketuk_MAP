@@ -271,7 +271,7 @@ fun LokasiScreen(
                             )
                             SmallMapActionButton(
                                 icon = Icons.Rounded.LocationOn,
-                                contentDescription = "Pusatkan ke lokasi Oma",
+                                contentDescription = "Pusatkan ke lokasi ${uiState.elderCallName}",
                                 onClick = {
                                     mapController.recenter(uiState.latitude, uiState.longitude)
                                 }
@@ -294,6 +294,7 @@ fun LokasiScreen(
         ) {
             LokasiBottomSheet(
                 lokasiData = lokasiData,
+                elderCallName = if (isDemo) "Oma" else uiState.elderCallName,
                 expanded = sheetExpanded,
                 onExpandedChange = { sheetExpanded = it },
                 maxHeight = sheetMaxHeight,
@@ -387,6 +388,7 @@ private fun SmallMapActionButton(
 @Composable
 fun LokasiBottomSheet(
     lokasiData: LokasiData,
+    elderCallName: String = "Oma",
     expanded: Boolean = true,
     onExpandedChange: ((Boolean) -> Unit)? = null,
     maxHeight: Dp = Dp.Unspecified,
@@ -433,6 +435,7 @@ fun LokasiBottomSheet(
                         Spacer(modifier = Modifier.height(12.dp))
 
                         ActionButtons(
+                            elderCallName = elderCallName,
                             onShowRoute = onShowRoute,
                             onCallElder = onCallElder
                         )
@@ -579,6 +582,7 @@ fun ElderInfoCard(lokasiData: LokasiData) {
 
 @Composable
 fun ActionButtons(
+    elderCallName: String = "Oma",
     onShowRoute: () -> Unit = {},
     onCallElder: () -> Unit = {}
 ) {
@@ -631,7 +635,7 @@ fun ActionButtons(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Hubungi Oma",
+                text = "Hubungi $elderCallName",
                 color = colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
